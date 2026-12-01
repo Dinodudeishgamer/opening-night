@@ -39,7 +39,7 @@ Hosted sanity check (always rolls back): `npx supabase db query --linked -f supa
   3. Commit + push to `master`
   4. `eas update --channel production --environment production --message "<what changed>" --non-interactive`
 - If a migration changes a function an Edge Function calls: deploy the Edge Function first (when it works against both shapes), then the migration.
-- Schema changes that only ADD ship automatically. Anything that REMOVES or RENAMES needs Dino's yes.
+- Schema changes that only ADD ship automatically, and so do changes to an existing function's behavior, as long as tests pass. Only REMOVING or RENAMING (tables, columns, functions, Edge Functions) needs Dino's yes.
 - New native modules or native builds (TestFlight / Google Play / APK): walk Dino through it. A native change needs a raised `version` in app.json (it is the `runtimeVersion`) so OTA updates don't reach older builds.
 
 ## Ask Dino first
