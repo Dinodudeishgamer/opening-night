@@ -80,7 +80,7 @@ export function OwnerPanel({ ctx, person, onClosePerson }: { ctx: EventCtx; pers
   const tellEveryone = () =>
     confirmAction({
       title: 'Tell everyone?',
-      message: `Sends "New movie night: ${eventTitle(event)}" to every member.` + (active.length === 0 ? ' There are no showtimes yet.' : ''),
+      message: `Sends "${eventTitle(event)} · New movie night!" to every member.` + (active.length === 0 ? ' There are no showtimes yet.' : ''),
       confirmLabel: 'Tell everyone',
       onConfirm: () =>
         run('announce', async () => {

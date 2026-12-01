@@ -232,7 +232,7 @@ test('the day-before reminder says today when the showtime is today', () =>
       [n.early],
     );
     await t.sql(`select private.tick()`);
-    assert.match(await title(), /^(Today|Tonight) at \d{1,2}:\d{2} [AP]M · The Matrix$/);
+    assert.match(await title(), /^The Matrix · (Today|Tonight) at \d{1,2}:\d{2} [AP]M$/);
   }));
 
 test('a notification about a movie night always names the movie', () =>
@@ -241,7 +241,7 @@ test('a notification about a movie night always names the movie', () =>
     const n = await night(t, c);
     const latest = () => t.val('postgres', `select title from public.notifications where recipient_member_id = $1 and kind = 'announcement' order by created_at desc, id desc limit 1`, [c.alice.id]);
     await t.rpc(c.owner.uid, 'send_notification', { p_title: 'Showtimes have been posted!', p_event_id: n.event });
-    assert.equal(await latest(), 'Showtimes have been posted! · The Matrix');
+    assert.equal(await latest(), 'The Matrix · Showtimes have been posted!');
     // Already named (any case): left alone.
     await t.sql(`delete from public.notifications where kind = 'announcement'`);
     await t.rpc(c.owner.uid, 'send_notification', { p_title: 'the matrix tickets are up', p_event_id: n.event });
@@ -263,7 +263,7 @@ test('a night posted with a short deadline does not nudge on the heels of announ
     // The last call is never held back.
     await t.sql(`update public.events set rsvp_deadline = now() + interval '3 hours'`);
     await t.sql(`select private.tick()`);
-    assert.match(await t.val('postgres', `select title from public.notifications where recipient_member_id = $1 and kind = 'rsvp_reminder'`, [c.alice.id]), /^Last call: RSVP closes (today|tonight|tomorrow) at \d{1,2}:\d{2} [AP]M · The Matrix$/);
+    assert.match(await t.val('postgres', `select title from public.notifications where recipient_member_id = $1 and kind = 'rsvp_reminder'`, [c.alice.id]), /^The Matrix · Last call: RSVP closes (today|tonight|tomorrow) at \d{1,2}:\d{2} [AP]M$/);
   }));
 
 test('confirm: the last call goes out even right after the showtime is picked', () =>
@@ -274,7 +274,7 @@ test('confirm: the last call goes out even right after the showtime is picked', 
     await t.sql(`update public.events set confirmation_deadline = now() + interval '3 hours' where id = $1`, [n.event]);
     await t.sql(`select private.tick()`);
     assert.equal(await kinds(t, c.alice.id, 'confirm_reminder'), 1);
-    assert.match(await t.val('postgres', `select title from public.notifications where recipient_member_id = $1 and kind = 'confirm_reminder'`, [c.alice.id]), /^Last call: confirm by .+ at \d{1,2}:\d{2} [AP]M · The Matrix$/);
+    assert.match(await t.val('postgres', `select title from public.notifications where recipient_member_id = $1 and kind = 'confirm_reminder'`, [c.alice.id]), /^The Matrix · Last call: confirm by .+ at \d{1,2}:\d{2} [AP]M$/);
   }));
 
 test('payment reminders: no amount, keep coming while it is owed, stop at once when paid', () =>

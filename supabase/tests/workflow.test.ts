@@ -274,9 +274,9 @@ test('picking a showtime confirms the people who already said it works', () =>
 
     // Each member hears once, and it says which of the two happened.
     const told = (member: string) => t.sql(`select title, body from public.notifications where recipient_member_id = $1 and kind = 'showtime_selected'`, [member]);
-    assert.deepEqual(await told(c.alice.id), [{ title: 'Showtime picked · The Matrix', body: 'Confirm whether you can make it.' }], 'asked for herself, though her guest is set');
-    assert.deepEqual((await told(c.bob.id)).map((row) => row.title), ['Showtime picked · The Matrix']);
-    assert.deepEqual((await told(c.owner.id)).map((row) => row.title), ["Showtime picked: you're in · The Matrix"]);
+    assert.deepEqual(await told(c.alice.id), [{ title: 'The Matrix · Showtime picked', body: 'Confirm whether you can make it.' }], 'asked for herself, though her guest is set');
+    assert.deepEqual((await told(c.bob.id)).map((row) => row.title), ['The Matrix · Showtime picked']);
+    assert.deepEqual((await told(c.owner.id)).map((row) => row.title), ["The Matrix · Showtime picked: you're in"]);
     assert.match((await told(c.owner.id))[0].body, /you are confirmed/);
     assert.equal(
       await t.val('postgres', `select (details ->> 'confirmed_from_ballots')::int from private.audit_log where action = 'showtime.selected' and target_id = $1`, [n.event]),
