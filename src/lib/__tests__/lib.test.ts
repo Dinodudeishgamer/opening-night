@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import { ARRIVE_EARLY_MINUTES, arriveBy, DATE_LOCALE, dayTime, firstEmoji, isInviteCodeComplete, memberName, money, parseMoney, parseScore, score, timeUntil, tmdbImage, formatLabel } from '../format.ts';
 import { bySeat, isShowday, tidySeat } from '../seats.ts';
-import { happensAt, soonestFirst } from '../order.ts';
+import { byYear, happensAt, soonestFirst } from '../order.ts';
 import { inboxShows, inboxTarget } from '../inbox.ts';
 import { ANDROID_INSTALL_LINK, appleCashLink, letterboxdLink, calendarEnd, calendarLocation, calendarNotes, INSTALL_LINK, inviteMessage, mapsLink, trailerLink, venmoLinks } from '../links.ts';
 import { confirmationOpen, isPast, ownerNextStep, ratingOpen, rsvpOpen, stageOf } from '../stage.ts';
@@ -346,4 +346,18 @@ test('Coming Soon is soonest first, by when a night happens', () => {
     { id: 'cliff', rsvp_deadline: '2026-11-26T03:00:00Z', at: '2026-11-28T17:00:00Z' },
   ];
   assert.deepEqual(soonestFirst(nights, (n) => n.at).map((n) => n.id), ['cliff', 'hexed', 'doomsday', 'tba']);
+});
+
+test('the Past tab groups nights by year, newest year first, order kept', () => {
+  const nights = [
+    { id: 'c', at: '2026-11-21T19:00:00' },
+    { id: 'b', at: '2026-03-14T19:00:00' },
+    { id: 'a', at: '2025-12-20T19:00:00' },
+    { id: 'd', at: '2026-07-04T19:00:00' },
+  ];
+  const groups = byYear(nights, (night) => night.at);
+  assert.deepEqual(groups.map((group) => group.year), [2026, 2025]);
+  assert.deepEqual(groups[0].items.map((night) => night.id), ['c', 'b', 'd']);
+  assert.deepEqual(groups[1].items.map((night) => night.id), ['a']);
+  assert.deepEqual(byYear([], (night: { at: string }) => night.at), []);
 });

@@ -1,6 +1,8 @@
 // Past: every movie night Dino has ended, newest first. Two ways to look at
 // it, switched at the top and remembered on this phone: a wall of posters, or
-// a compact list that fits a season on one screen.
+// a compact list that fits a season on one screen. Either way the nights sit
+// under a header per year, which folds away with a tap; which years are folded
+// is remembered on this phone too.
 //
 // A night lands here the moment it ends. For the 48 hours after that it can
 // still be rated, and it says so; once the group's ratings are visible it
@@ -25,6 +27,7 @@ import { DATE_LOCALE, score } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { useSession } from '@/lib/session';
 import { isPast } from '@/lib/stage';
+import { byYear } from '@/lib/order';
 import { memberTotals, type MemberTotals } from '@/lib/stats';
 import type { EventRow, Showtime } from '@/lib/types';
 
@@ -34,6 +37,7 @@ const GAP = Spacing.two + 4;
 type Layout = 'wall' | 'list';
 type View_ = 'movies' | 'club';
 const LAYOUT_KEY = 'opening-night.past-layout';
+const FOLDED_KEY = 'opening-night.past-folded-years';
 
 export default function PastScreen() {
   const theme = useTheme();
@@ -47,6 +51,7 @@ export default function PastScreen() {
   const [layout, setLayout] = useState<Layout>('wall');
   const [showing, setShowing] = useState<View_>('movies');
   const [club, setClub] = useState<Record<string, MemberTotals>>({});
+  const [folded, setFolded] = useState<number[]>([]);
   const { members } = useSession();
 
   useEffect(() => {
@@ -55,7 +60,22 @@ export default function PastScreen() {
         if (saved === 'list' || saved === 'wall') setLayout(saved);
       })
       .catch(() => {});
+    AsyncStorage.getItem(FOLDED_KEY)
+      .then((saved) => {
+        const years = saved ? JSON.parse(saved) : [];
+        if (Array.isArray(years)) setFolded(years.filter((year) => typeof year === 'number'));
+      })
+      .catch(() => {});
   }, []);
+
+  function fold(year: number) {
+    haptic.tap();
+    setFolded((current) => {
+      const next = current.includes(year) ? current.filter((each) => each !== year) : [...current, year];
+      AsyncStorage.setItem(FOLDED_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }
 
   function choose(next: Layout) {
     if (next === layout) return;
@@ -100,6 +120,8 @@ export default function PastScreen() {
   );
 
   const rated = Object.values(averages);
+  const whenOf = (event: EventRow) => showtimes[event.id]?.starts_at ?? event.ended_at!;
+  const years = events ? byYear(events, whenOf) : [];
 
   // The page's side padding comes from RefreshScreen.
   const tile = Math.floor((Math.min(width, 720) - Spacing.four * 2 - GAP * (COLUMNS - 1)) / COLUMNS);
@@ -172,11 +194,28 @@ export default function PastScreen() {
         />
       ) : events.length === 0 ? (
         <EmptyState icon="🎞️" title="No history yet" subtitle="A movie night lands here as soon as it ends." />
-      ) : layout === 'list' ? (
+      ) : (
+        years.map(({ year, items }) => {
+          const isFolded = folded.includes(year);
+          return (
+            <View key={year} style={styles.year}>
+              <Pressable
+                onPress={() => fold(year)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: !isFolded }}
+                accessibilityLabel={`${year}, ${items.length} ${items.length === 1 ? 'film' : 'films'}`}
+                style={({ pressed }) => [styles.yearHeader, { borderBottomColor: theme.border }, pressed && styles.pressed]}>
+                <ThemedText style={styles.yearText}>{year}</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary" style={styles.fill}>
+                  {items.length} {items.length === 1 ? 'film' : 'films'}
+                </ThemedText>
+                <Ionicons name={isFolded ? 'chevron-forward' : 'chevron-down'} size={20} color={theme.textSecondary} />
+              </Pressable>
+              {isFolded ? null : layout === 'list' ? (
         <View>
-          {events.map((event, index) => {
+          {items.map((event, index) => {
             const rating = averages[event.id];
-            const when = showtimes[event.id]?.starts_at ?? event.ended_at!;
+            const when = whenOf(event);
             const went = crowds[event.id];
             return (
               <Pressable
@@ -208,10 +247,10 @@ export default function PastScreen() {
         </View>
       ) : (
         <View style={styles.grid}>
-          {events.map((event) => {
+          {items.map((event) => {
             const rating = averages[event.id];
             const open = !isPast(event);
-            const when = showtimes[event.id]?.starts_at ?? event.ended_at!;
+            const when = whenOf(event);
             return (
               <Pressable
                 key={event.id}
@@ -242,6 +281,10 @@ export default function PastScreen() {
             );
           })}
         </View>
+              )}
+            </View>
+          );
+        })
       )}
       </>
       )}
@@ -278,6 +321,9 @@ const styles = StyleSheet.create({
   totalValue: { fontFamily: Font.serifBold, fontSize: 30, lineHeight: 36, letterSpacing: -0.5 },
   totalLabel: { fontSize: 10, letterSpacing: 1.2 },
   totalRule: { width: StyleSheet.hairlineWidth },
+  year: { gap: Spacing.three },
+  yearHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingVertical: Spacing.two, borderBottomWidth: StyleSheet.hairlineWidth },
+  yearText: { fontFamily: Font.serifBold, fontSize: 22, lineHeight: 28, letterSpacing: -0.3 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP, rowGap: Spacing.three },
   score: {
     position: 'absolute',

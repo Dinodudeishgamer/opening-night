@@ -22,3 +22,19 @@ export function soonestFirst<T extends { rsvp_deadline: string }>(events: T[], w
     return a.rsvp_deadline.localeCompare(b.rsvp_deadline);
   });
 }
+
+/**
+ * The Past tab's year groups: newest year first, each keeping the order it was
+ * given. The year is the phone's own, so a New Year's Eve late show stays in
+ * the year it started.
+ */
+export function byYear<T>(items: T[], when: (item: T) => string): { year: number; items: T[] }[] {
+  const groups = new Map<number, T[]>();
+  for (const item of items) {
+    const year = new Date(when(item)).getFullYear();
+    const group = groups.get(year);
+    if (group) group.push(item);
+    else groups.set(year, [item]);
+  }
+  return [...groups.entries()].sort(([a], [b]) => b - a).map(([year, grouped]) => ({ year, items: grouped }));
+}
