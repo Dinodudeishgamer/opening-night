@@ -73,6 +73,9 @@ function RootNavigation() {
       <Stack.Screen name="intro" options={{ gestureEnabled: false, animation: 'fade' }} />
       <Stack.Screen name="event/[id]" />
       <Stack.Screen name="check-in/[id]" />
+      <Stack.Screen name="organizer/[id]" />
+      <Stack.Screen name="notify" />
+      <Stack.Screen name="members" />
       <Stack.Screen name="new-event" />
       <Stack.Screen name="member/[id]" />
       <Stack.Screen name="rewards" />

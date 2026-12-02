@@ -8,6 +8,7 @@ import { ARRIVE_EARLY_MINUTES, arriveBy, DATE_LOCALE, dayTime, firstEmoji, isInv
 import { bySeat, isShowday, tidySeat } from '../seats.ts';
 import { byYear, happensAt, soonestFirst } from '../order.ts';
 import { inboxShows, inboxTarget } from '../inbox.ts';
+import { audienceMembers, nightBadge, nightLine } from '../organizer.ts';
 import { ANDROID_INSTALL_LINK, appleCashLink, letterboxdLink, calendarEnd, calendarLocation, calendarNotes, INSTALL_LINK, inviteMessage, mapsLink, trailerLink, venmoLinks } from '../links.ts';
 import { confirmationOpen, isPast, ownerNextStep, ratingOpen, rsvpOpen, stageOf } from '../stage.ts';
 import { eventStats, memberTotals, summarize, tiedNames, verdict } from '../stats.ts';
@@ -360,4 +361,54 @@ test('the Past tab groups nights by year, newest year first, order kept', () => 
   assert.deepEqual(groups[0].items.map((night) => night.id), ['c', 'b', 'd']);
   assert.deepEqual(groups[1].items.map((night) => night.id), ['a']);
   assert.deepEqual(byYear([], (night: { at: string }) => night.at), []);
+});
+
+// --- organizer --------------------------------------------------------------
+
+
+const night = (over: Record<string, unknown> = {}) => ({
+  rsvp_deadline: at(48), selected_showtime_id: null, tickets_purchased_at: null, ended_at: null,
+  confirmation_deadline: null, voting_closed_at: null, announced_at: at(-24), ...over,
+}) as any;
+const person = (over: Record<string, unknown> = {}) => ({ rsvp_status: 'going', confirmation_status: null, checked_in_at: null, seat_label: null, ...over }) as any;
+
+test('the organizer list says what each night needs', () => {
+  const facts = (over: Record<string, unknown> = {}) => ({ startsAt: null, showtimeOptions: 2, participants: [person(), person({ rsvp_status: 'maybe' })], unpaid: 0, ...over }) as any;
+  assert.equal(nightBadge(night({ announced_at: null }), facts(), NOW).label, 'Not announced');
+  assert.equal(nightBadge(night(), facts({ showtimeOptions: 0 }), NOW).label, 'Add showtimes');
+  assert.deepEqual(nightBadge(night(), facts(), NOW), { label: 'Waiting on members', tone: 'muted' });
+  assert.equal(nightBadge(night({ voting_closed_at: at(-1) }), facts(), NOW).label, 'Pick the showtime');
+  assert.equal(nightBadge(night({ rsvp_deadline: at(-1) }), facts(), NOW).label, 'Pick the showtime');
+  assert.equal(nightBadge(night({ selected_showtime_id: 's', confirmation_deadline: at(5) }), facts(), NOW).label, 'Waiting on members');
+  assert.equal(nightBadge(night({ selected_showtime_id: 's', confirmation_deadline: at(-5) }), facts(), NOW).label, 'Buy the tickets');
+  const ticketed = night({ selected_showtime_id: 's', tickets_purchased_at: at(-2) });
+  const seated = [person({ confirmation_status: 'attending', seat_label: 'C9' }), person({ confirmation_status: 'attending' })];
+  assert.equal(nightBadge(ticketed, facts({ startsAt: at(30), participants: seated, unpaid: 2 }), NOW).label, 'Seats to enter · 2 unpaid');
+  assert.deepEqual(nightBadge(ticketed, facts({ startsAt: at(30), participants: seated.slice(0, 1) }), NOW), { label: 'All set', tone: 'success' });
+  assert.equal(nightBadge(ticketed, facts({ startsAt: at(-1), participants: seated }), NOW).label, 'End the night');
+  assert.equal(nightBadge(night({ ended_at: at(-2) }), facts(), NOW).label, 'Ratings open');
+  assert.equal(nightBadge(night({ ended_at: at(-100) }), facts({ unpaid: 1 }), NOW).label, '1 unpaid');
+  assert.equal(nightLine(night({ announced_at: null }), facts(), NOW), 'Posted quietly · 2 coming · 2 showtimes');
+  assert.equal(nightLine(night({ selected_showtime_id: 's' }), facts({ participants: [person({ confirmation_status: 'attending' }), person()] }), NOW), 'Confirming · 1 of 2 answered');
+});
+
+test('a message to part of a night reaches members, with guests counted as their host', () => {
+  const participants = [
+    { id: 'p1', member_id: 'dino', guest_id: null, rsvp_status: 'going', confirmation_status: 'attending', checked_in_at: null },
+    { id: 'p2', member_id: 'gavin', guest_id: null, rsvp_status: 'going', confirmation_status: 'attending', checked_in_at: null },
+    { id: 'p3', member_id: null, guest_id: 'sam', rsvp_status: 'going', confirmation_status: 'attending', checked_in_at: null },
+    { id: 'p4', member_id: 'alex', guest_id: null, rsvp_status: 'maybe', confirmation_status: null, checked_in_at: null },
+    { id: 'p5', member_id: 'bob', guest_id: null, rsvp_status: 'cant_go', confirmation_status: null, checked_in_at: null },
+    { id: 'p6', member_id: 'eve', guest_id: null, rsvp_status: 'going', confirmation_status: 'attending', checked_in_at: null },
+  ] as any[];
+  const input = {
+    members: ['dino', 'gavin', 'alex', 'bob', 'carol'], me: 'dino', selected: true, participants,
+    hostOf: (id: string) => (id === 'sam' ? 'gavin' : null), unpaidParticipants: new Set(['p3', 'p4']),
+  };
+  assert.deepEqual(audienceMembers('everyone', input), ['gavin', 'alex', 'bob', 'carol']);
+  assert.deepEqual(audienceMembers('confirmed', input), ['gavin']); // Sam goes to Gavin once; Eve is not active; never Dino
+  assert.deepEqual(audienceMembers('coming', input).sort(), ['alex', 'gavin']);
+  assert.deepEqual(audienceMembers('unpaid', input).sort(), ['alex', 'gavin']);
+  assert.deepEqual(audienceMembers('waiting', input), ['alex']);
+  assert.deepEqual(audienceMembers('waiting', { ...input, selected: false }), ['carol']);
 });

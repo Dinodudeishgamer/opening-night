@@ -98,7 +98,18 @@ export interface Announcement {
   seen: number;
 }
 
-export type WhoAmI = ({ outcome: 'ok' } & Me) | { outcome: 'no_member'; pending_invite: boolean };
+export interface ScheduledMessage {
+  id: string;
+  title: string;
+  body: string | null;
+  event_id: string | null;
+  send_at: string;
+  lasts_hours: number | null;
+  audience: string | null;
+  recipients: number;
+}
+
+export type WhoAmI =({ outcome: 'ok' } & Me) | { outcome: 'no_member'; pending_invite: boolean };
 
 export const whoami = () => rpc<WhoAmI>('whoami');
 export const completeInviteClaim = () => rpc<{ outcome: string; mode?: string }>('complete_invite_claim');
@@ -140,6 +151,15 @@ export async function listShowtimeOptions(eventIds: string[]): Promise<Record<st
   const byEvent: Record<string, string[]> = {};
   for (const row of list) (byEvent[row.event_id] ??= []).push(row.starts_at);
   return byEvent;
+}
+
+/** How many charges are still unpaid on each of these events (the organizer sees every charge). */
+export async function countUnpaid(eventIds: string[]): Promise<Record<string, number>> {
+  if (eventIds.length === 0) return {};
+  const list = rows<{ event_id: string }>(await supabase.from('charges').select('event_id').eq('status', 'unpaid').in('event_id', eventIds));
+  const counts: Record<string, number> = {};
+  for (const row of list) counts[row.event_id] = (counts[row.event_id] ?? 0) + 1;
+  return counts;
 }
 
 /** Who is on each of these events, as far as the caller may see, keyed by event id. */
@@ -377,9 +397,27 @@ export const owner = {
   reopenEvent: (eventId: string) => rpc('reopen_event', { p_event_id: eventId }),
   setPrediction: (participantId: string, score: number) => rpc('owner_set_prediction', { p_participant_id: participantId, p_score: score }),
   setRating: (participantId: string, score: number) => rpc('owner_set_rating', { p_participant_id: participantId, p_score: score }),
-  /** `expiresAt` null means it stays until Dino removes it (or 30 days pass). */
-  sendNotification: (title: string, body: string, eventId: string | null, expiresAt: string | null = null) =>
-    rpc<number>('send_notification', { p_title: title, p_body: body, p_event_id: eventId, p_member_ids: null, p_expires_at: expiresAt }),
+  /** `expiresAt` null means it stays until Dino removes it (or 30 days pass). `memberIds` null means every active member. */
+  sendNotification: (title: string, body: string, eventId: string | null, expiresAt: string | null = null, memberIds: string[] | null = null) =>
+    rpc<number>('send_notification', { p_title: title, p_body: body, p_event_id: eventId, p_member_ids: memberIds, p_expires_at: expiresAt }),
+  /** Sent by the 5-minute tick once `sendAt` has passed. `lastsHours` null keeps it until removed. */
+  scheduleNotification: (input: { title: string; body: string; eventId: string | null; memberIds: string[] | null; sendAt: string; lastsHours: number | null; audience: string }) =>
+    rpc<string>('schedule_notification', {
+      p_title: input.title, p_body: input.body, p_event_id: input.eventId, p_member_ids: input.memberIds,
+      p_send_at: input.sendAt, p_lasts_hours: input.lastsHours, p_audience: input.audience,
+    }),
+  listScheduled: () => rpc<ScheduledMessage[]>('list_scheduled_notifications'),
+  cancelScheduled: (id: string) => rpc('cancel_scheduled_notification', { p_id: id }),
+  /** One notification for several quiet nights (or the usual one for a single night). */
+  announceEvents: (eventIds: string[]) => rpc<number>('announce_events', { p_event_ids: eventIds }),
+  /** Moves the selected showtime without asking anyone to confirm again or notifying anyone. */
+  changeShowtimeQuietly: (eventId: string, startsAt: string) => rpc('change_showtime_quietly', { p_event_id: eventId, p_starts_at: startsAt }),
+  /** The charge on one person's place on a night, if there is one. */
+  chargeFor: async (participantId: string): Promise<string | null> => {
+    const { data, error } = await supabase.from('charges').select('id').eq('participant_id', participantId).maybeSingle();
+    if (error) throw new ApiError(error.message, 'server_error');
+    return data?.id ?? null;
+  },
   listAnnouncements: () => rpc<Announcement[]>('list_announcements'),
   removeAnnouncement: (batch: string) => rpc<number>('remove_announcement', { p_batch: batch }),
 };

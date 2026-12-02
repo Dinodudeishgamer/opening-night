@@ -1,23 +1,17 @@
 // Showday. On the day of the showing, the event page opens with the night as
 // one picture: when, when to be there, where, and who is sitting where.
-// Before that day, once the tickets are bought, Dino gets a card here to type
-// the seats in from the tickets. Members only ever see them on the day.
+// Dino types the seats in from the tickets in the Organizer; everyone, him
+// included, sees them here on the day.
 import { type Href, useRouter } from 'expo-router';
-import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import type { EventCtx, Person } from '@/components/event/context';
 import { Face } from '@/components/event/face';
 import { eventTitle } from '@/components/event-card';
 import { Button } from '@/components/ui/button';
-import { Card, CardTitle } from '@/components/ui/card';
-import { Fact, useAction } from '@/components/ui/kit';
-import { TextField } from '@/components/ui/text-field';
 import { Font, Radius, Spacing } from '@/constants/theme';
-import { actions } from '@/lib/api';
 import { arriveBy, formatLabel, timeOnly } from '@/lib/format';
-import { haptic } from '@/lib/haptics';
-import { bySeat, isShowday, tidySeat } from '@/lib/seats';
+import { bySeat, isShowday } from '@/lib/seats';
 
 const GOLD = '#F2B84B';
 const INK = '#0A0A0C';
@@ -29,24 +23,13 @@ const coming = (person: Person) => person.participant.checked_in_at !== null || 
 export function ShowdaySection({ ctx }: { ctx: EventCtx }) {
   const { event, showtimes } = ctx.bundle;
   const router = useRouter();
-  const [editing, setEditing] = useState(false);
   const showtime = showtimes.find((entry) => entry.id === event.selected_showtime_id);
   if (!showtime || event.ended_at) return null;
 
   const people = bySeat(ctx.people.filter(coming), (person) => person.participant.seat_label);
   const today = isShowday(showtime.starts_at);
 
-  if (!today) {
-    // Before the day: only Dino, and only once there are tickets to copy seats from.
-    if (!ctx.isOwner || !event.tickets_purchased_at) return null;
-    return (
-      <Card>
-        <CardTitle kicker="Seats" title="Who sits where" icon="ticket-outline" />
-        <Fact icon="eye-outline" text="Type the seats in from the tickets. Everyone sees who is sitting where on showday." />
-        <SeatEditor ctx={ctx} people={people} onDone={() => undefined} />
-      </Card>
-    );
-  }
+  if (!today) return null;
 
   const mine = people.filter((person) => person.isMine);
   const anySeats = people.some((person) => person.participant.seat_label);
@@ -101,15 +84,6 @@ export function ShowdaySection({ ctx }: { ctx: EventCtx }) {
         <Button title="Buying snacks? 25% off with the rewards QR" icon="qr-code-outline" size="sm" onPress={() => router.push('/rewards' as Href)} />
       )}
 
-      {ctx.isOwner &&
-        (editing ? (
-          <Card>
-            <CardTitle kicker="Seats" title="Who sits where" icon="ticket-outline" />
-            <SeatEditor ctx={ctx} people={people} onDone={() => setEditing(false)} />
-          </Card>
-        ) : (
-          <Button title={anySeats ? 'Edit seats' : 'Add seats'} icon="ticket-outline" variant="secondary" size="sm" onPress={() => setEditing(true)} />
-        ))}
     </View>
   );
 }
@@ -121,49 +95,6 @@ function Bulbs() {
         <View key={index} style={[styles.bulb, index % 2 === 1 && styles.bulbDim]} />
       ))}
     </View>
-  );
-}
-
-/** One field per person coming; Save writes only what changed. */
-function SeatEditor({ ctx, people, onDone }: { ctx: EventCtx; people: Person[]; onDone: () => void }) {
-  const { busy, run } = useAction(ctx.refresh);
-  const [drafts, setDrafts] = useState<Record<string, string>>(() =>
-    Object.fromEntries(people.map((person) => [person.participant.id, person.participant.seat_label ?? ''])),
-  );
-  const changed = people.filter((person) => tidySeat(drafts[person.participant.id] ?? '') !== (person.participant.seat_label ?? null));
-
-  if (people.length === 0) return <Fact icon="people-outline" text="Nobody is confirmed yet." />;
-
-  return (
-    <>
-      {people.map((person) => (
-        <TextField
-          key={person.participant.id}
-          label={person.isMe ? 'You' : person.note ? `${person.name} (${person.note.toLowerCase()})` : person.name}
-          value={drafts[person.participant.id] ?? ''}
-          onChangeText={(text) => setDrafts((current) => ({ ...current, [person.participant.id]: text }))}
-          placeholder="F12"
-          autoCapitalize="characters"
-          autoCorrect={false}
-          maxLength={20}
-        />
-      ))}
-      <Button
-        title={changed.length === 0 ? 'Done' : `Save ${changed.length === 1 ? '1 seat' : `${changed.length} seats`}`}
-        size="sm"
-        loading={busy === 'seats'}
-        onPress={async () => {
-          if (changed.length === 0) return onDone();
-          const ok = await run('seats', async () => {
-            for (const person of changed) await actions.setSeat(person.participant.id, tidySeat(drafts[person.participant.id] ?? ''));
-          });
-          if (ok) {
-            haptic.success();
-            onDone();
-          }
-        }}
-      />
-    </>
   );
 }
 

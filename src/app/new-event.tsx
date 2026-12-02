@@ -107,11 +107,12 @@ export default function NewEventScreen() {
         ownerNote: ownerNote.trim(),
         notify: tell === 'now',
       });
-      // Home becomes the only history, so leaving the new event lands there, not back in this form.
-      router.replace('/(tabs)' as Href);
-      router.push(`/event/${eventId}` as Href);
+      // Straight to the night's organizer tools (showtimes come next). Manage becomes the only
+      // history, so leaving lands there, not back in this form.
+      router.replace('/(tabs)/manage' as Href);
+      router.push(`/organizer/${eventId}` as Href);
       if (tell === 'later') {
-        showAlert('Posted quietly', 'Nobody has been told yet. Add the showtimes, then press "Tell everyone" at the top of your organizer tools.');
+        showAlert('Posted quietly', 'Nobody has been told yet. Add the showtimes here, then press "Tell everyone" at the top.');
         return;
       }
       // Dino is not notified about his own night, so say where it went.

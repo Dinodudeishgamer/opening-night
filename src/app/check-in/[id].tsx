@@ -25,19 +25,21 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { TextField } from '@/components/ui/text-field';
 import { Font, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { owner } from '@/lib/api';
+import { actions, owner } from '@/lib/api';
 import { CONFIRMATION_LABEL, memberName, money, parseScore } from '@/lib/format';
+import { tidySeat } from '@/lib/seats';
 import { useSession } from '@/lib/session';
 
 export default function CheckInScreen() {
   const theme = useTheme();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, walkin } = useLocalSearchParams<{ id: string; walkin?: string }>();
   const { me, isOwner, members, memberById } = useSession();
   const { bundle, state, refresh } = useEventBundle(id);
   const { busy, run } = useAction(refresh);
   const [asking, setAsking] = useState<Person | null>(null);
   const [draft, setDraft] = useState('');
-  const [walkIn, setWalkIn] = useState(false);
+  // Opened from the Organizer's "Add a walk-in", the sheet is already up.
+  const [walkIn, setWalkIn] = useState(walkin === '1');
 
   // Whether each person has predicted comes from the organizer's roster: the
   // predictions themselves are hidden from Dino until he has made his own.
@@ -195,17 +197,30 @@ function WalkInSheet({
   const [guestName, setGuestName] = useState('');
   const [hostId, setHostId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
+  const [seat, setSeat] = useState('');
+  const [paid, setPaid] = useState(false);
   const { busy, run } = useAction(onDone);
   const prediction = draft.trim() === '' ? null : parseScore(draft);
   const ready = (kind === 'member' ? memberId !== null : guestName.trim() !== '' && hostId !== null) && (draft.trim() === '' || prediction !== null);
 
   const add = async () => {
     const who = kind === 'member' ? { memberId: memberId! } : { guestName: guestName.trim(), hostMemberId: hostId! };
-    if (await run('add', () => owner.addWalkIn(eventId, who, prediction))) {
+    const added = async () => {
+      const participantId = await owner.addWalkIn(eventId, who, prediction);
+      // The seat and the money, in the same step, as at the door.
+      if (tidySeat(seat)) await actions.setSeat(participantId, tidySeat(seat));
+      if (paid) {
+        const charge = await owner.chargeFor(participantId);
+        if (charge) await owner.setChargePaid(charge, true);
+      }
+    };
+    if (await run('add', added)) {
       setMemberId(null);
       setGuestName('');
       setHostId(null);
       setDraft('');
+      setSeat('');
+      setPaid(false);
       onClose();
     }
   };
@@ -235,6 +250,14 @@ function WalkInSheet({
         </>
       )}
       <ScoreField label="Their prediction (optional)" value={draft} onChangeText={setDraft} />
+      <TextField label="Seat (optional)" value={seat} onChangeText={setSeat} placeholder="F12" autoCapitalize="characters" autoCorrect={false} maxLength={20} />
+      {ticketsBought && (
+        <Choices<'owes' | 'paid'>
+          options={[{ value: 'owes', label: 'Owes for the ticket' }, { value: 'paid', label: 'Paid already' }]}
+          value={paid ? 'paid' : 'owes'}
+          onChange={(value) => setPaid(value === 'paid')}
+        />
+      )}
       <Fact
         icon="information-circle-outline"
         text={ticketsBought ? 'They are added as attending, checked in, and charged the same as everyone else. You can change the amount afterwards.' : 'They are added as attending and checked in. They get a charge when you record the tickets.'}
