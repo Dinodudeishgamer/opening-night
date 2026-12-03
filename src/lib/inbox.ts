@@ -43,7 +43,9 @@ export function inboxShows(
  * messages that is about the app rather than a night, the screen it talks
  * about. Null when there is nowhere better than the Inbox itself.
  */
-export function inboxTarget(item: { event_id: string | null; title: string; body: string | null }): string | null {
+export function inboxTarget(item: { event_id: string | null; title: string; body: string | null; kind?: string }): string | null {
+  // "Ready to end the night?" opens the night's tools, where End is.
+  if (item.event_id && item.kind === 'end_reminder') return `/organizer/${item.event_id}`;
   if (item.event_id) return `/event/${item.event_id}`;
   const text = `${item.title} ${item.body ?? ''}`;
   if (/welcome (tour|video)/i.test(text)) return '/intro?replay=1';

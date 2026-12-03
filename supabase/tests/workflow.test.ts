@@ -711,6 +711,54 @@ test('seats are saved together: all of them or none', () =>
     assert.equal(await seat(s.alice), null);
   }));
 
+test('Dino is reminded to end the night, and a late check-in still gets "How was it?"', () =>
+  inTx(pg, async (t) => {
+    const c = await club(t);
+    const s = await confirmed(t, c);
+    await t.rpc(c.owner.uid, 'record_ticket_purchase', { p_event_id: s.event, p_total_cost_cents: 3000 });
+    await t.rpc(c.owner.uid, 'check_in', { p_participant_id: s.alice });
+    const notes = (member: string, kind: string) =>
+      t.sql(`select title, body, data from public.notifications where recipient_member_id = $1 and kind = $2`, [member, kind]);
+
+    // Before the movie is over: nothing. (136 minutes plus an hour after it starts.)
+    await t.sql(`update public.showtimes set starts_at = now() - interval '3 hours' where id = $1`, [s.early]);
+    await t.sql(`select private.tick()`);
+    assert.equal((await notes(c.owner.id, 'end_reminder')).length, 0);
+
+    await t.sql(`update public.showtimes set starts_at = now() - interval '3 hours 20 minutes' where id = $1`, [s.early]);
+    await t.sql(`select private.tick()`);
+    await t.sql(`select private.tick()`);
+    const reminder = await notes(c.owner.id, 'end_reminder');
+    assert.equal(reminder.length, 1);
+    assert.match(reminder[0].title, /Ready to end the night\?$/);
+    assert.equal(reminder[0].data.kind, 'end_reminder');
+    assert.equal((await notes(c.alice.id, 'end_reminder')).length, 0);
+
+    await t.rpc(c.owner.uid, 'end_event', { p_event_id: s.event });
+    assert.equal((await notes(c.alice.id, 'rating_open')).length, 1);
+    assert.equal((await notes(c.bob.id, 'rating_open')).length, 0);
+    await t.sql(`select private.tick()`); // ended: no more reminders
+    assert.equal((await notes(c.owner.id, 'end_reminder')).length, 1);
+
+    // Bob was there after all: checked in late, he is told he can rate, and he can.
+    await t.rpc(c.owner.uid, 'check_in', { p_participant_id: s.bob });
+    const late = await notes(c.bob.id, 'rating_open');
+    assert.equal(late.length, 1);
+    assert.match(late[0].body, /^Rate the movie by /);
+    await t.rpc(c.bob.uid, 'submit_rating', { p_event_id: s.event, p_score: 3 });
+    // Already in, or checked in again: never a second one.
+    await t.rpc(c.owner.uid, 'door_check_in', { p_participant_id: s.alice });
+    await t.rpc(c.owner.uid, 'check_in', { p_participant_id: s.bob });
+    assert.equal((await notes(c.alice.id, 'rating_open')).length, 1);
+    assert.equal((await notes(c.bob.id, 'rating_open')).length, 1);
+
+    // Once rating has closed, a late check-in sends nothing.
+    await t.sql(`update public.events set ended_at = now() - interval '49 hours' where id = $1`, [s.event]);
+    const carol = await participantOf(t, s.event, { member: c.carol.id });
+    await t.rpc(c.owner.uid, 'check_in', { p_participant_id: carol });
+    assert.equal((await notes(c.carol.id, 'rating_open')).length, 0);
+  }));
+
 /** confirmed(), tickets bought, Dino and Alice checked in with predictions. */
 async function watched(t: Tx, c: Club): Promise<Night & Parts> {
   const s = await confirmed(t, c);

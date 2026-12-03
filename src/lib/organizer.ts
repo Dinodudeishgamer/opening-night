@@ -196,3 +196,14 @@ export function checkInNotice(event: Pick<EventRow, 'selected_showtime_id' | 'ti
   }
   return null;
 }
+
+/**
+ * The warning on End the night: who is confirmed but not checked in. Ending
+ * the night without them means they cannot rate and their prediction does
+ * not count, so Dino sees their names first. Null when everyone is in.
+ */
+export function endNightWarning(missing: string[]): string | null {
+  if (missing.length === 0) return null;
+  const names = missing.length <= 6 ? missing.join(', ') : `${missing.slice(0, 5).join(', ')} and ${missing.length - 5} more`;
+  return `Not checked in yet: ${names}. If they were there, check them in first: until then they cannot rate, and their predictions do not count.`;
+}

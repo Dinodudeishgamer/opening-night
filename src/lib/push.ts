@@ -98,5 +98,6 @@ export function targetOf(response: Notifications.NotificationResponse): string |
   const content = response.notification.request.content;
   const id = content.data?.event_id;
   const eventId = typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id) ? id : null;
-  return inboxTarget({ event_id: eventId, title: content.title ?? '', body: content.body ?? null });
+  const kind = typeof content.data?.kind === 'string' ? content.data.kind : undefined;
+  return inboxTarget({ event_id: eventId, title: content.title ?? '', body: content.body ?? null, kind });
 }

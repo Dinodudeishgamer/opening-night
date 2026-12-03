@@ -8,7 +8,7 @@ import { ARRIVE_EARLY_MINUTES, arriveBy, DATE_LOCALE, dayTime, firstEmoji, isInv
 import { bySeat, isShowday, tidySeat } from '../seats.ts';
 import { byYear, happensAt, soonestFirst } from '../order.ts';
 import { inboxShows, inboxTarget } from '../inbox.ts';
-import { audienceMembers, checkInNotice, doorGroups, doorState, doorTodos, nightBadge, nightLine, requestId, settleDoor } from '../organizer.ts';
+import { audienceMembers, checkInNotice, doorGroups, endNightWarning, doorState, doorTodos, nightBadge, nightLine, requestId, settleDoor } from '../organizer.ts';
 import { ANDROID_INSTALL_LINK, appleCashLink, letterboxdLink, calendarEnd, calendarLocation, calendarNotes, INSTALL_LINK, inviteMessage, mapsLink, trailerLink, venmoLinks } from '../links.ts';
 import { confirmationOpen, isPast, ownerNextStep, ratingOpen, rsvpOpen, stageOf } from '../stage.ts';
 import { forgetSettings, readSavedSettings, SETTINGS_KEY, settingsWithFallback } from '../settings-cache.ts';
@@ -498,4 +498,16 @@ test('check-in warns when there is no showtime, or no tickets to take payment fo
   assert.match(checkInNotice({ ...night, tickets_purchased_at: null })!.text, /Tickets are not recorded/);
   // After the night, there is nothing left to warn about.
   assert.equal(checkInNotice({ ...night, tickets_purchased_at: null, ended_at: at(-1) }), null);
+});
+
+test('ending the night names who is confirmed but not checked in', () => {
+  assert.equal(endNightWarning([]), null);
+  assert.match(endNightWarning(['Alice A.', 'Sam'])!, /^Not checked in yet: Alice A\., Sam\. .*cannot rate/);
+  assert.match(endNightWarning(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'])!, /A, B, C, D, E and 3 more/);
+});
+
+test('the reminder to end the night opens the night\'s tools', () => {
+  const id = '6f1b8a42-6a5e-4e8f-9a51-3b7f0f0b9c11';
+  assert.equal(inboxTarget({ event_id: id, title: 'Ready to end the night?', body: null, kind: 'end_reminder' }), `/organizer/${id}`);
+  assert.equal(inboxTarget({ event_id: id, title: 'How was it?', body: null, kind: 'rating_open' }), `/event/${id}`);
 });

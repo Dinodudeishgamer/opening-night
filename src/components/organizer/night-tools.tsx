@@ -30,7 +30,7 @@ import { CONFIRMATION_LABEL, dayTime, FORMAT_LABEL, isInviteCodeComplete, member
 import { haptic } from '@/lib/haptics';
 import { removeEventFiles } from '@/lib/images';
 import { inviteMessage } from '@/lib/links';
-import { type Audience, AUDIENCE_LABEL, audienceMembers } from '@/lib/organizer';
+import { type Audience, AUDIENCE_LABEL, audienceMembers, endNightWarning } from '@/lib/organizer';
 import { bySeat, tidySeat } from '@/lib/seats';
 import { useSession } from '@/lib/session';
 import { isPast, ownerNextStep, rsvpOpen } from '@/lib/stage';
@@ -166,11 +166,17 @@ export function NightTools({ ctx }: { ctx: EventCtx }) {
     // Nothing stops Dino ending it early (a showtime entered wrong, a night
     // called off), but it should never happen by a stray tap.
     const early = selected ? new Date(selected.starts_at).getTime() > Date.now() : false;
+    const missing = endNightWarning(
+      ctx.people.filter((person) => person.participant.confirmation_status === 'attending' && !person.participant.checked_in_at).map((person) => person.name),
+    );
     confirmAction({
       title: early ? 'The movie has not started yet. End the night anyway?' : 'End the night?',
       message:
         (early && selected ? `The showtime is ${dayTime(selected.starts_at)}. ` : '') +
-        'Opens rating for everyone you checked in. Ratings lock 48 hours from now, and then this moves to Past.',
+        'Opens rating for everyone you checked in. Ratings lock 48 hours from now, and then this moves to Past.' +
+        (missing ? `
+
+${missing}` : ''),
       confirmLabel: 'End the night',
       destructive: early,
       onConfirm: () => void run('end', () => owner.endEvent(event.id)),
