@@ -353,7 +353,7 @@ export function NightTools({ ctx }: { ctx: EventCtx }) {
   );
 }
 
-/** One field per person with a seat, two to a row; Save writes only what changed. */
+/** One field per person with a seat, two to a row; Save writes only what changed, in one call. */
 function SeatEditor({ ctx, people }: { ctx: EventCtx; people: Person[] }) {
   const { busy, run } = useAction(ctx.refresh);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -386,7 +386,8 @@ function SeatEditor({ ctx, people }: { ctx: EventCtx; people: Person[] }) {
           loading={busy === 'seats'}
           onPress={async () => {
             const ok = await run('seats', async () => {
-              for (const person of changed) await actions.setSeat(person.participant.id, tidySeat(draftOf(person)));
+              // All in one save: with bad signal it either all lands or none of it does.
+              await owner.setSeats(ctx.bundle.event.id, changed.map((person) => ({ participantId: person.participant.id, seat: tidySeat(draftOf(person)) })));
             });
             if (ok) {
               haptic.success();

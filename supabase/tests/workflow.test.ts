@@ -683,6 +683,34 @@ test('a walk-in is one step with seat and payment, and a retry never adds them t
     await t.fails(c.owner.uid, `select * from private.walk_in_requests`, [], /permission denied/);
   }));
 
+test('seats are saved together: all of them or none', () =>
+  inTx(pg, async (t) => {
+    const c = await club(t);
+    const s = await confirmed(t, c);
+    const other = await makeEvent(t, c);
+    const seat = (part: string) => t.val('postgres', `select seat_label from public.event_participants where id = $1`, [part]);
+
+    await t.rpcFails(c.alice.uid, 'set_seats', { p_event_id: s.event, p_seats: JSON.stringify([{ participant_id: s.alice, seat: 'A1' }]) }, /organizer/);
+    await t.rpcFails(c.owner.uid, 'set_seats', { p_event_id: s.event, p_seats: JSON.stringify({ seat: 'A1' }) }, /as a list/);
+
+    assert.equal(await t.rpc(c.owner.uid, 'set_seats', { p_event_id: s.event, p_seats: JSON.stringify([
+      { participant_id: s.dino, seat: ' c 11 ' }, { participant_id: s.alice, seat: 'C10' },
+    ]) }), 2);
+    assert.equal(await seat(s.dino), 'C11');
+    assert.equal(await seat(s.alice), 'C10');
+
+    // One bad entry (too long, or someone from another night) saves nothing.
+    const stranger = await t.val('postgres', `select id from public.event_participants where event_id = $1 limit 1`, [other]);
+    for (const bad of [{ participant_id: s.alice, seat: 'X'.repeat(21) }, { participant_id: stranger ?? s.alice.replace(/.$/, '0'), seat: 'D1' }, { participant_id: 'nope', seat: 'D1' }]) {
+      await t.rpcFails(c.owner.uid, 'set_seats', { p_event_id: s.event, p_seats: JSON.stringify([{ participant_id: s.dino, seat: 'E5' }, bad]) }, /at most 20|not on this event/);
+      assert.equal(await seat(s.dino), 'C11');
+    }
+
+    // Clearing works the same way.
+    await t.rpc(c.owner.uid, 'set_seats', { p_event_id: s.event, p_seats: JSON.stringify([{ participant_id: s.alice, seat: '' }]) });
+    assert.equal(await seat(s.alice), null);
+  }));
+
 /** confirmed(), tickets bought, Dino and Alice checked in with predictions. */
 async function watched(t: Tx, c: Club): Promise<Night & Parts> {
   const s = await confirmed(t, c);

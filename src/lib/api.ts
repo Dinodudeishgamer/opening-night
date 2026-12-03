@@ -432,6 +432,9 @@ export const owner = {
       p_event_id: eventId, p_request_id: requestId, p_member_id: who.memberId ?? null, p_guest_name: who.guestName ?? null,
       p_host_member_id: who.hostMemberId ?? null, p_prediction: extra.prediction, p_seat: extra.seat, p_paid: extra.paid,
     }),
+  /** Several seats in one save: all of them, or none if any is wrong. An empty seat clears it. */
+  setSeats: (eventId: string, seats: { participantId: string; seat: string | null }[]) =>
+    rpc<number>('set_seats', { p_event_id: eventId, p_seats: seats.map((entry) => ({ participant_id: entry.participantId, seat: entry.seat })) }),
   endEvent: (eventId: string) => rpc('end_event', { p_event_id: eventId }),
   reopenEvent: (eventId: string) => rpc('reopen_event', { p_event_id: eventId }),
   setPrediction: (participantId: string, score: number) => rpc('owner_set_prediction', { p_participant_id: participantId, p_score: score }),
