@@ -98,6 +98,8 @@ export interface Charge {
   amount_cents: number;
   status: 'unpaid' | 'paid';
   paid_at: string | null;
+  /** When the payer said they sent it ("I sent it"), until Dino marks it paid or not received. */
+  claimed_paid_at?: string | null;
 }
 
 export interface Score {

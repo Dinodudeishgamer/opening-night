@@ -188,7 +188,7 @@ export async function loadEvent(eventId: string): Promise<EventBundle | null> {
     supabase.from('events').select(EVENT_COLUMNS).eq('id', eventId).maybeSingle(),
     supabase.from('showtimes').select('*, theater:theaters(*)').eq('event_id', eventId).order('starts_at'),
     supabase.from('event_participants').select(PARTICIPANT_COLUMNS).eq('event_id', eventId),
-    supabase.from('charges').select('id, event_id, participant_id, amount_cents, status, paid_at').eq('event_id', eventId),
+    supabase.from('charges').select('id, event_id, participant_id, amount_cents, status, paid_at, claimed_paid_at').eq('event_id', eventId),
     supabase.from('predictions').select('participant_id, event_id, score, is_active').eq('event_id', eventId),
     supabase.from('ratings').select('participant_id, event_id, score').eq('event_id', eventId),
     supabase.from('event_media').select('id, event_id, uploader_member_id, storage_path, width, height, created_at')
@@ -321,6 +321,8 @@ export const actions = {
   setSeat: (participantId: string, seat: string | null) => rpc('set_seat', { p_participant_id: participantId, p_seat: seat }),
   setConfirmation: (participantId: string, status: string) =>
     rpc('set_confirmation', { p_participant_id: participantId, p_status: status }),
+  /** "I sent it": tells Dino this member paid for themselves and their guests on this night. Returns how many charges it covered. */
+  sayPaid: (eventId: string) => rpc<number>('say_paid', { p_event_id: eventId }),
   submitPrediction: (participantId: string, score: number) =>
     rpc('submit_prediction', { p_participant_id: participantId, p_score: score }),
   submitRating: (eventId: string, score: number) => rpc('submit_rating', { p_event_id: eventId, p_score: score }),
@@ -400,6 +402,8 @@ export const owner = {
     rpc('update_ticket_cost', { p_event_id: eventId, p_total_cost_cents: totalCents }),
   setChargeAmount: (chargeId: string, cents: number) => rpc('set_charge_amount', { p_charge_id: chargeId, p_amount_cents: cents }),
   setChargePaid: (chargeId: string, paid: boolean) => rpc('set_charge_paid', { p_charge_id: chargeId, p_paid: paid }),
+  /** The payer said they sent it but it has not arrived: their reminders resume and they are told. */
+  notReceived: (chargeId: string) => rpc('not_received', { p_charge_id: chargeId }),
   deleteCharge: (chargeId: string) => rpc('delete_charge', { p_charge_id: chargeId }),
 
   checkIn: (participantId: string, prediction: number | null) =>

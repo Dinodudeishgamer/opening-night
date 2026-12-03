@@ -207,3 +207,9 @@ export function endNightWarning(missing: string[]): string | null {
   const names = missing.length <= 6 ? missing.join(', ') : `${missing.slice(0, 5).join(', ')} and ${missing.length - 5} more`;
   return `Not checked in yet: ${names}. If they were there, check them in first: until then they cannot rate, and their predictions do not count.`;
 }
+
+/** Where a ticket charge stands: paid, said to be sent and waiting for Dino, or owed. */
+export function chargeState(charge: { status: 'paid' | 'unpaid'; claimed_paid_at?: string | null }): 'paid' | 'claimed' | 'unpaid' {
+  if (charge.status === 'paid') return 'paid';
+  return charge.claimed_paid_at ? 'claimed' : 'unpaid';
+}

@@ -168,7 +168,10 @@ export default function CheckInScreen() {
                 <StatusBadge label={now.predicted ? 'Predicted' : 'No prediction'} tone={now.predicted ? 'success' : ended ? 'muted' : 'warning'} />
               )}
               {person.charge && (
-                <StatusBadge label={now.paid ? 'Paid' : `Owes ${money(person.charge.amount_cents)}`} tone={now.paid ? 'success' : 'danger'} />
+                <StatusBadge
+                  label={now.paid ? 'Paid' : person.charge.claimed_paid_at ? `Says paid ${money(person.charge.amount_cents)}` : `Owes ${money(person.charge.amount_cents)}`}
+                  tone={now.paid ? 'success' : person.charge.claimed_paid_at ? 'accent' : 'danger'}
+                />
               )}
             </View>
           </View>
@@ -335,7 +338,10 @@ function DoorSheet({
 
       {todos.payment && person.charge && (
         <>
-          <ThemedText type="smallBold">Ticket · {money(person.charge.amount_cents)}</ThemedText>
+          <ThemedText type="smallBold">
+            Ticket · {money(person.charge.amount_cents)}
+            {person.charge.claimed_paid_at ? ' · they say they sent it' : ''}
+          </ThemedText>
           <Choices<'owes' | 'paid'>
             options={[{ value: 'owes', label: 'Not paid yet' }, { value: 'paid', label: 'Paid' }]}
             value={paid ? 'paid' : 'owes'}

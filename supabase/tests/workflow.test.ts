@@ -821,6 +821,57 @@ test('predictions lock when the movie starts, except for Dino at the door', () =
     await t.rpc(c.alice.uid, 'submit_rating', { p_event_id: s.event, p_score: 4 });
   }));
 
+test('"I sent it": the payer says so, reminders pause, Dino confirms or says not received', () =>
+  inTx(pg, async (t) => {
+    const c = await club(t);
+    const n = await night(t, c);
+    const gina = await t.rpc(c.alice.uid, 'add_guest', { p_event_id: n.event, p_name: 'Gina' });
+    await t.rpc(c.owner.uid, 'select_showtime', { p_event_id: n.event, p_showtime_id: n.early, p_confirmation_deadline: inDays(8) });
+    const s = { ...n, ...(await parts(t, c, n)) };
+    const ginaPart = await participantOf(t, s.event, { guest: gina });
+    for (const [uid, part] of [[c.owner.uid, s.dino], [c.alice.uid, s.alice], [c.alice.uid, ginaPart]]) {
+      await t.rpc(uid, 'set_confirmation', { p_participant_id: part, p_status: 'attending' });
+    }
+    await t.rpc(c.owner.uid, 'record_ticket_purchase', { p_event_id: s.event, p_total_cost_cents: 4500 });
+    const chargeOf = (part: string) => t.val('postgres', `select id from public.charges where participant_id = $1`, [part]);
+    const aliceCharge = await chargeOf(s.alice);
+    const ginaCharge = await chargeOf(ginaPart);
+    const pays = async () => (await t.rpc(c.alice.uid, 'get_pending_actions')).filter((a: any) => a.kind === 'pay').length;
+    const notes = (member: string, kind: string) => t.sql(`select title, body, data from public.notifications where recipient_member_id = $1 and kind = $2`, [member, kind]);
+    const reminders = async () => {
+      await t.sql(`update public.charges set created_at = now() - interval '3 days' where event_id = $1`, [s.event]);
+      await t.sql(`select private.tick()`);
+      return t.val('postgres', `select count(*)::int from public.notifications where recipient_member_id = $1 and kind = 'payment_reminder'`, [c.alice.id]);
+    };
+    assert.equal(await pays(), 2);
+
+    // Bob has nothing to pay; Alice says she sent it for herself and Gina.
+    await t.rpcFails(c.bob.uid, 'say_paid', { p_event_id: s.event }, /nothing to pay/);
+    assert.equal(await t.rpc(c.alice.uid, 'say_paid', { p_event_id: s.event }), 2);
+    assert.equal(await t.rpc(c.alice.uid, 'say_paid', { p_event_id: s.event }), 0); // already said
+    const told = await notes(c.owner.id, 'payment_claimed');
+    assert.equal(told.length, 1);
+    assert.match(told[0].title, /Alice [A-Z]\. says they paid$/);
+    assert.match(told[0].body, /^\$30\.00\./);
+    assert.equal(told[0].data.kind, 'payment_claimed');
+    assert.equal(await pays(), 0);
+    assert.equal(await reminders(), 0);
+    // Still unpaid until Dino says so, and Alice can read her own claim.
+    assert.equal((await t.q(c.alice.uid, `select status, claimed_paid_at is not null as said from public.charges where id = $1`, [aliceCharge]))[0].said, true);
+
+    // Only Dino answers. Gina's did not arrive: her claim goes, Alice is told, reminders come back.
+    await t.rpcFails(c.alice.uid, 'not_received', { p_charge_id: ginaCharge }, /Only the organizer/);
+    await t.rpc(c.owner.uid, 'not_received', { p_charge_id: ginaCharge });
+    assert.equal((await notes(c.alice.id, 'payment_not_received')).length, 1);
+    assert.equal(await pays(), 1);
+    assert.equal(await reminders(), 1);
+
+    // Alice's did: marked paid, and the claim is cleared with it.
+    await t.rpc(c.owner.uid, 'set_charge_paid', { p_charge_id: aliceCharge, p_paid: true });
+    assert.deepEqual((await t.sql(`select status, claimed_paid_at, claimed_by_member_id from public.charges where id = $1`, [aliceCharge]))[0],
+      { status: 'paid', claimed_paid_at: null, claimed_by_member_id: null });
+  }));
+
 /** confirmed(), tickets bought, Dino and Alice checked in with predictions. */
 async function watched(t: Tx, c: Club): Promise<Night & Parts> {
   const s = await confirmed(t, c);

@@ -8,7 +8,7 @@ import { ARRIVE_EARLY_MINUTES, arriveBy, DATE_LOCALE, dayTime, firstEmoji, isInv
 import { bySeat, isShowday, tidySeat } from '../seats.ts';
 import { byYear, happensAt, soonestFirst } from '../order.ts';
 import { inboxShows, inboxTarget } from '../inbox.ts';
-import { audienceMembers, checkInNotice, doorGroups, endNightWarning, doorState, doorTodos, nightBadge, nightLine, requestId, settleDoor } from '../organizer.ts';
+import { audienceMembers, chargeState, checkInNotice, doorGroups, endNightWarning, doorState, doorTodos, nightBadge, nightLine, requestId, settleDoor } from '../organizer.ts';
 import { ANDROID_INSTALL_LINK, appleCashLink, letterboxdLink, calendarEnd, calendarLocation, calendarNotes, INSTALL_LINK, inviteMessage, mapsLink, trailerLink, venmoLinks } from '../links.ts';
 import { confirmationOpen, isPast, ownerNextStep, predictionOpen, ratingOpen, rsvpOpen, stageOf } from '../stage.ts';
 import { forgetSettings, readSavedSettings, SETTINGS_KEY, settingsWithFallback } from '../settings-cache.ts';
@@ -539,4 +539,12 @@ test('a batch keeps going past failures, tries each twice, and hands back what f
   assert.equal(attempts.get('a'), 1);
   assert.deepEqual(progress, ['1/4', '2/4', '3/4', '4/4']);
   assert.deepEqual(await runBatch([], async () => {}), { done: 0, failed: [] });
+});
+
+test('a charge is paid, said to be sent, or owed', () => {
+  assert.equal(chargeState({ status: 'paid', claimed_paid_at: null }), 'paid');
+  assert.equal(chargeState({ status: 'unpaid', claimed_paid_at: at(-1) }), 'claimed');
+  assert.equal(chargeState({ status: 'unpaid' }), 'unpaid'); // older loads have no claim column
+  const id = '6f1b8a42-6a5e-4e8f-9a51-3b7f0f0b9c11';
+  assert.equal(inboxTarget({ event_id: id, title: 'Alice says they paid', body: null, kind: 'payment_claimed' }), `/organizer/${id}`);
 });

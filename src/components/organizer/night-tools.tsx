@@ -30,7 +30,7 @@ import { CONFIRMATION_LABEL, dayTime, FORMAT_LABEL, isInviteCodeComplete, member
 import { haptic } from '@/lib/haptics';
 import { removeEventFiles } from '@/lib/images';
 import { inviteMessage } from '@/lib/links';
-import { type Audience, AUDIENCE_LABEL, audienceMembers, endNightWarning } from '@/lib/organizer';
+import { type Audience, AUDIENCE_LABEL, audienceMembers, chargeState, endNightWarning } from '@/lib/organizer';
 import { bySeat, tidySeat } from '@/lib/seats';
 import { useSession } from '@/lib/session';
 import { isPast, ownerNextStep, rsvpOpen } from '@/lib/stage';
@@ -38,6 +38,9 @@ import type { ConfirmationStatus, RsvpStatus, Showtime, ShowtimeFormat, Theater 
 
 const HOUR = 3_600_000;
 const FORMATS = (Object.keys(FORMAT_LABEL) as ShowtimeFormat[]).map((value) => ({ value, label: FORMAT_LABEL[value] }));
+
+/** The money list: said they sent it first (Dino's to check), then owed, then paid. */
+const PAY_ORDER = { claimed: 0, unpaid: 1, paid: 2 } as const;
 
 /** The organizer's buttons in an even two-column grid, so a ragged handful reads as one set of controls. */
 function Actions({ children }: { children: ReactNode }) {
@@ -273,24 +276,39 @@ ${missing}` : ''),
           />
           {[...ctx.people]
             .filter((p) => p.charge)
-            .sort((a, b) => Number(a.charge!.status === 'paid') - Number(b.charge!.status === 'paid'))
-            .map((p) => (
-              <Row
-                key={p.participant.id}
-                title={p.name}
-                subtitle={`${money(p.charge!.amount_cents)}${p.note ? ` · ${p.note}` : ''}`}
-                right={
-                  <Button
-                    title={p.charge!.status === 'paid' ? 'Paid' : 'Mark paid'}
-                    size="sm"
-                    variant={p.charge!.status === 'paid' ? 'secondary' : 'primary'}
-                    icon={p.charge!.status === 'paid' ? 'checkmark' : undefined}
-                    loading={busy === `paid:${p.charge!.id}`}
-                    onPress={() => run(`paid:${p.charge!.id}`, () => owner.setChargePaid(p.charge!.id, p.charge!.status !== 'paid'))}
-                  />
-                }
-              />
-            ))}
+            // Said they sent it first (Dino's to check), then owed, then paid.
+            .sort((a, b) => PAY_ORDER[chargeState(a.charge!)] - PAY_ORDER[chargeState(b.charge!)])
+            .map((p) => {
+              const state = chargeState(p.charge!);
+              return (
+                <Row
+                  key={p.participant.id}
+                  title={p.name}
+                  subtitle={`${money(p.charge!.amount_cents)}${state === 'claimed' ? ` · says they sent it ${dayTime(p.charge!.claimed_paid_at!)}` : ''}${p.note ? ` · ${p.note}` : ''}`}
+                  right={
+                    <View style={styles.payButtons}>
+                      {state === 'claimed' && (
+                        <Button
+                          title="Not received"
+                          size="sm"
+                          variant="secondary"
+                          loading={busy === `notreceived:${p.charge!.id}`}
+                          onPress={() => run(`notreceived:${p.charge!.id}`, () => owner.notReceived(p.charge!.id))}
+                        />
+                      )}
+                      <Button
+                        title={state === 'paid' ? 'Paid' : 'Mark paid'}
+                        size="sm"
+                        variant={state === 'paid' ? 'secondary' : 'primary'}
+                        icon={state === 'paid' ? 'checkmark' : undefined}
+                        loading={busy === `paid:${p.charge!.id}`}
+                        onPress={() => run(`paid:${p.charge!.id}`, () => owner.setChargePaid(p.charge!.id, state !== 'paid'))}
+                      />
+                    </View>
+                  }
+                />
+              );
+            })}
           {selected && !ended && !event.tickets_purchased_at && (
             <Button title="Tickets bought" size="sm" icon="ticket-outline" onPress={() => setTickets(true)} />
           )}
@@ -1058,6 +1076,7 @@ function PromoteSheet({ ctx, person, onBack, onDone }: { ctx: EventCtx; person: 
 }
 
 const styles = StyleSheet.create({
+  payButtons: { flexDirection: 'row', gap: Spacing.one + 2, alignItems: 'center' },
   code: { fontFamily: MONO_FONT, fontSize: 24, lineHeight: 34, letterSpacing: 2, textAlign: 'center', paddingVertical: Spacing.three },
   block: { gap: Spacing.two },
   buttons: { flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' },

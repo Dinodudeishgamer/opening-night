@@ -26,6 +26,7 @@ import { confirmAction } from '@/lib/dialogs';
 import { CONFIRMATION_LABEL, dayTime, formatLabel, money, RSVP_LABEL, score, timeUntil } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { appleCashLink, venmoLinks } from '@/lib/links';
+import { chargeState } from '@/lib/organizer';
 import { confirmationOpen, predictionOpen, ratingOpen, rsvpOpen } from '@/lib/stage';
 import type { ConfirmationStatus, RsvpStatus, Showtime } from '@/lib/types';
 
@@ -335,6 +336,7 @@ async function openFirst(urls: string[]) {
 }
 
 export function PaymentSection({ ctx }: { ctx: EventCtx }) {
+  const { busy, run } = useAction(ctx.refresh);
   const owing = ctx.mine.filter((person) => person.charge);
   if (owing.length === 0) return null;
   const unpaid = owing.filter((person) => person.charge!.status === 'unpaid');
@@ -344,12 +346,15 @@ export function PaymentSection({ ctx }: { ctx: EventCtx }) {
   const settings = ctx.settings;
   // Dino's own share is recorded as paid; there is nobody for him to pay.
   const payable = total > 0 && !ctx.isOwner;
+  // "I sent it" covers every unpaid ticket of theirs; once said, Dino has the next move.
+  const said = unpaid.length > 0 && unpaid.every((person) => chargeState(person.charge!) === 'claimed');
+  const saidAt = said ? unpaid.map((person) => person.charge!.claimed_paid_at!).sort().at(-1)! : null;
   // Nothing owed and nothing to do: for Dino (who has the whole list on his
   // own card) and for anyone once the night is over, the card is just noise.
   if (total === 0 && (ctx.isOwner || ctx.bundle.event.ended_at)) return null;
 
   return (
-    <Card elevated={payable}>
+    <Card elevated={payable && !said}>
       <CardTitle kicker="Tickets" title={total > 0 ? `${money(total)} due` : 'All paid'} icon="cash-outline" />
       {owing.map((person) => (
         <Row
@@ -359,12 +364,18 @@ export function PaymentSection({ ctx }: { ctx: EventCtx }) {
           right={
             <View style={styles.amount}>
               <ThemedText style={styles.strong}>{money(person.charge!.amount_cents)}</ThemedText>
-              <StatusBadge label={person.charge!.status === 'paid' ? 'Paid' : 'Unpaid'} tone={person.charge!.status === 'paid' ? 'success' : 'warning'} />
+              <StatusBadge
+                label={{ paid: 'Paid', claimed: 'Sent', unpaid: 'Unpaid' }[chargeState(person.charge!)]}
+                tone={{ paid: 'success', claimed: 'accent', unpaid: 'warning' }[chargeState(person.charge!)] as 'success' | 'accent' | 'warning'}
+              />
             </View>
           }
         />
       ))}
-      {payable && (
+      {payable && said && (
+        <Fact icon="time-outline" tone="accent" text={`You said you sent it, ${dayTime(saidAt!)}. Dino marks it paid once he sees it; no reminders until then.`} />
+      )}
+      {payable && !said && (
         <>
           <View style={styles.buttons}>
             {settings?.venmo_username ? (
@@ -375,7 +386,25 @@ export function PaymentSection({ ctx }: { ctx: EventCtx }) {
             ) : null}
           </View>
           {settings?.payment_note ? <ThemedText type="small" themeColor="textSecondary">{settings.payment_note}</ThemedText> : null}
-          <Fact icon="information-circle-outline" text="Dino marks it paid once it arrives. Reminders stop the moment he does." />
+          <Button
+            title="I sent it"
+            size="sm"
+            variant="secondary"
+            icon="paper-plane-outline"
+            loading={busy === 'said'}
+            onPress={() =>
+              confirmAction({
+                title: `Tell Dino you sent ${money(total)}?`,
+                message: 'Tap this after paying in Venmo or Apple Cash. Reminders stop while Dino checks for it.',
+                confirmLabel: 'I sent it',
+                onConfirm: () =>
+                  void run('said', () => actions.sayPaid(ctx.bundle.event.id)).then((done) => {
+                    if (done) haptic.success();
+                  }),
+              })
+            }
+          />
+          <Fact icon="information-circle-outline" text="Paid? Tap I sent it so Dino knows to look. He marks it paid once it arrives." />
         </>
       )}
     </Card>

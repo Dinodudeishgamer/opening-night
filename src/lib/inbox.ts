@@ -15,7 +15,8 @@ import { RATING_WINDOW_MS } from './stage.ts';
 export const INBOX_DAYS = 30;
 
 const RATING = new Set(['rating_open', 'rating_reminder']);
-const PAYMENT = new Set(['payment_posted', 'payment_reminder']);
+const PAYMENT = new Set(['payment_posted', 'payment_reminder', 'payment_not_received']);
+const ORGANIZER_KINDS = new Set(['end_reminder', 'payment_claimed']);
 
 export interface InboxNight {
   /** When Dino ended the night; null while it is still to come. */
@@ -44,8 +45,8 @@ export function inboxShows(
  * about. Null when there is nowhere better than the Inbox itself.
  */
 export function inboxTarget(item: { event_id: string | null; title: string; body: string | null; kind?: string }): string | null {
-  // "Ready to end the night?" opens the night's tools, where End is.
-  if (item.event_id && item.kind === 'end_reminder') return `/organizer/${item.event_id}`;
+  // Notices for Dino about running the night open its tools: End, Mark paid.
+  if (item.event_id && item.kind && ORGANIZER_KINDS.has(item.kind)) return `/organizer/${item.event_id}`;
   if (item.event_id) return `/event/${item.event_id}`;
   const text = `${item.title} ${item.body ?? ''}`;
   if (/welcome (tour|video)/i.test(text)) return '/intro?replay=1';

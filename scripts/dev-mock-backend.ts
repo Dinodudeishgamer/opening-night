@@ -66,7 +66,7 @@ function install(role: string) {
   };
   ['m1', 'm2', 'm3', 'm4', 'm5'].forEach((m, i) => {
     const p = add('e1', m, { confirmation_status: 'attending' });
-    charges.push({ id: `c-${p}`, event_id: 'e1', participant_id: p, amount_cents: 1550, status: m === 'm1' || m === 'm3' ? 'paid' : 'unpaid', paid_at: null });
+    charges.push({ id: `c-${p}`, event_id: 'e1', participant_id: p, amount_cents: 1550, status: m === 'm1' || m === 'm3' ? 'paid' : 'unpaid', paid_at: null, claimed_paid_at: m === 'm5' ? days(-0.2) : null });
     if (m !== 'm2') predictions.push({ participant_id: p, event_id: 'e1', score: [4.75, 0, 3.6, 4, 3.25][i], is_active: true });
   });
   const sam = add('e1', null, { guest_id: 'g1', confirmation_status: 'attending' });
@@ -136,6 +136,17 @@ function install(role: string) {
       const charge = charges.find((x) => x.participant_id === p.id);
       if (charge && a.p_paid) Object.assign(charge, { status: 'paid', paid_at: new Date().toISOString() });
       return { prediction: a.p_prediction === null ? null : had ? 'kept' : 'saved', charge: charge?.status ?? null, amount_cents: charge?.amount_cents ?? null };
+    },
+    say_paid: (a) => {
+      const owed = charges.filter((c) => c.event_id === a.p_event_id && c.status === 'unpaid' && mine(a.p_event_id).some((p) => p.id === c.participant_id));
+      owed.forEach((c) => (c.claimed_paid_at ??= new Date().toISOString()));
+      return owed.length;
+    },
+    not_received: (a) => {
+      charges.find((c) => c.id === a.p_charge_id)!.claimed_paid_at = null;
+    },
+    set_charge_paid: (a) => {
+      Object.assign(charges.find((c) => c.id === a.p_charge_id)!, { status: a.p_paid ? 'paid' : 'unpaid', paid_at: a.p_paid ? new Date().toISOString() : null, claimed_paid_at: null });
     },
     undo_check_in: (a) => {
       participants.find((x) => x.id === a.p_participant_id)!.checked_in_at = null;
