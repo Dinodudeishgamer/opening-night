@@ -759,6 +759,28 @@ test('Dino is reminded to end the night, and a late check-in still gets "How was
     assert.equal((await notes(c.carol.id, 'rating_open')).length, 0);
   }));
 
+test('the day-of reminders tell whoever has not predicted to do it before the movie', () =>
+  inTx(pg, async (t) => {
+    const c = await club(t);
+    const s = await confirmed(t, c);
+    await t.rpc(c.owner.uid, 'record_ticket_purchase', { p_event_id: s.event, p_total_cost_cents: 3000 });
+    await t.rpc(c.owner.uid, 'submit_prediction', { p_participant_id: s.dino, p_score: 4 });
+    const body = (member: string, kind: string) =>
+      t.val('postgres', `select body from public.notifications where recipient_member_id = $1 and kind = $2`, [member, kind]);
+
+    // The day before.
+    await t.sql(`update public.showtimes set starts_at = now() + interval '20 hours' where id = $1`, [s.early]);
+    await t.sql(`select private.tick()`);
+    assert.match(await body(c.alice.id, 'event_reminder'), /Predict before it starts/);
+    assert.doesNotMatch(await body(c.owner.id, 'event_reminder'), /Predict/);
+
+    // Head out soon: Alice predicted in the meantime, so no nudge now.
+    await t.rpc(c.alice.uid, 'submit_prediction', { p_participant_id: s.alice, p_score: 3 });
+    await t.sql(`update public.showtimes set starts_at = now() + interval '70 minutes' where id = $1`, [s.early]);
+    await t.sql(`select private.tick()`);
+    assert.doesNotMatch(await body(c.alice.id, 'arrival_reminder'), /Predict/);
+  }));
+
 /** confirmed(), tickets bought, Dino and Alice checked in with predictions. */
 async function watched(t: Tx, c: Club): Promise<Night & Parts> {
   const s = await confirmed(t, c);
