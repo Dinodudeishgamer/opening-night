@@ -1,10 +1,14 @@
-// Check-in at the theater. Dino only, full screen, one big tap per person.
+// Check-in at the theater. Dino only, full screen, one tap per person.
 //
 // Each row shows what Dino needs at the door: did they confirm, have they
-// predicted, have they paid. Whether someone has predicted is shown; what
-// they predicted is not, so Dino stays as blind as everyone else until he
-// has made his own. A missing prediction can be typed in right here and is
-// saved in the same step as the check-in.
+// predicted, have they paid. Someone with nothing missing is checked in by
+// tapping their row. Anyone else opens one sheet with only what is missing
+// (their prediction, their ticket) and a single Check in, saved together in
+// one step. Tapping someone already in opens the same sheet for anything
+// left over, and Undo, so a mis-tap in the line never undoes a check-in.
+//
+// Whether someone has predicted is shown; what they predicted is not, so
+// Dino stays as blind as everyone else until he has made his own.
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
@@ -25,8 +29,10 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { TextField } from '@/components/ui/text-field';
 import { Font, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { actions, owner } from '@/lib/api';
-import { CONFIRMATION_LABEL, memberName, money, parseScore } from '@/lib/format';
+import { actions, type DoorCheckIn, owner } from '@/lib/api';
+import { showAlert } from '@/lib/dialogs';
+import { CONFIRMATION_LABEL, memberName, money, parseScore, timeOnly } from '@/lib/format';
+import { doorTodos } from '@/lib/organizer';
 import { tidySeat } from '@/lib/seats';
 import { useSession } from '@/lib/session';
 
@@ -36,14 +42,15 @@ export default function CheckInScreen() {
   const { me, isOwner, members, memberById } = useSession();
   const { bundle, state, refresh } = useEventBundle(id);
   const { busy, run } = useAction(refresh);
-  const [asking, setAsking] = useState<Person | null>(null);
-  const [draft, setDraft] = useState('');
+  const [open, setOpen] = useState<Person | null>(null);
   // Opened from the Organizer's "Add a walk-in", the sheet is already up.
   const [walkIn, setWalkIn] = useState(walkin === '1');
 
   // Whether each person has predicted comes from the organizer's roster: the
   // predictions themselves are hidden from Dino until he has made his own.
-  const [predicted, setPredicted] = useState<Set<string>>(new Set());
+  // Until it has loaded, nobody is assumed to have predicted, so a tap asks
+  // rather than skipping someone's prediction.
+  const [predicted, setPredicted] = useState<Set<string> | null>(null);
   useEffect(() => {
     if (!isOwner || !bundle) return;
     let current = true;
@@ -78,7 +85,9 @@ export default function CheckInScreen() {
   }
 
   const { event } = bundle;
-  const hasPrediction = predicted;
+  const ended = event.ended_at !== null;
+  const hasPrediction = (person: Person) => predicted?.has(person.participant.id) ?? false;
+  const todosOf = (person: Person) => doorTodos({ predicted: hasPrediction(person), charge: person.charge }, ended);
   // Expected first (confirmed, then undecided), then the people who said no, who can still turn up.
   const rank = (person: Person) =>
     person.participant.confirmation_status === 'attending' ? 0 : person.participant.rsvp_status === 'cant_go' || person.participant.confirmation_status === 'not_attending' ? 2 : 1;
@@ -87,17 +96,12 @@ export default function CheckInScreen() {
   const onList = new Set(people.filter((person) => person.member).map((person) => person.member!.id));
 
   function tap(person: Person) {
-    if (person.participant.checked_in_at) {
-      void run(person.participant.id, () => owner.undoCheckIn(person.participant.id));
-    } else if (hasPrediction.has(person.participant.id) || event.ended_at) {
-      void run(person.participant.id, () => owner.checkIn(person.participant.id, null));
+    if (!person.participant.checked_in_at && !todosOf(person).any && predicted !== null) {
+      void run(person.participant.id, () => owner.doorCheckIn(person.participant.id, null, false));
     } else {
-      setDraft('');
-      setAsking(person);
+      setOpen(person);
     }
   }
-
-  const value = parseScore(draft);
 
   return (
     <RefreshScreen onRefresh={refresh} edges={['top', 'bottom', 'left', 'right']}>
@@ -113,13 +117,14 @@ export default function CheckInScreen() {
       {list.map((person) => {
         const p = person.participant;
         const checked = p.checked_in_at !== null;
+        const todos = todosOf(person);
         return (
           <Pressable
             key={p.id}
             onPress={() => tap(person)}
             disabled={busy !== null || !event.selected_showtime_id}
             accessibilityRole="button"
-            accessibilityLabel={checked ? `Undo check-in for ${person.name}` : `Check in ${person.name}`}>
+            accessibilityLabel={checked ? `${person.name}, checked in` : `Check in ${person.name}`}>
             <Card style={[styles.row, checked && { borderColor: theme.success }]}>
               {person.guest ? <GuestAvatar name={person.name} size={44} /> : <MemberAvatar member={person.member} size={44} />}
               <View style={styles.text}>
@@ -130,7 +135,9 @@ export default function CheckInScreen() {
                     label={p.confirmation_status ? CONFIRMATION_LABEL[p.confirmation_status] : p.rsvp_status === 'cant_go' ? "Can't Go" : 'No answer'}
                     tone={p.confirmation_status === 'attending' ? 'success' : 'muted'}
                   />
-                  <StatusBadge label={hasPrediction.has(p.id) ? 'Predicted' : 'No prediction'} tone={hasPrediction.has(p.id) ? 'success' : 'warning'} />
+                  {predicted !== null && (
+                    <StatusBadge label={hasPrediction(person) ? 'Predicted' : 'No prediction'} tone={hasPrediction(person) ? 'success' : ended ? 'muted' : 'warning'} />
+                  )}
                   {person.charge && (
                     <StatusBadge
                       label={person.charge.status === 'paid' ? 'Paid' : `Owes ${money(person.charge.amount_cents)}`}
@@ -139,7 +146,11 @@ export default function CheckInScreen() {
                   )}
                 </View>
               </View>
-              <Ionicons name={checked ? 'checkmark-circle' : 'ellipse-outline'} size={34} color={checked ? theme.success : theme.textSecondary} />
+              <Ionicons
+                name={checked ? (todos.any ? 'checkmark-circle-outline' : 'checkmark-circle') : todos.any ? 'create-outline' : 'ellipse-outline'}
+                size={34}
+                color={checked ? theme.success : todos.any ? theme.warning : theme.textSecondary}
+              />
             </Card>
           </Pressable>
         );
@@ -147,26 +158,15 @@ export default function CheckInScreen() {
 
       {event.selected_showtime_id && <Button title="Add a walk-in" icon="person-add-outline" variant="secondary" onPress={() => setWalkIn(true)} />}
 
-      <Sheet visible={asking !== null} title={`Check in ${asking?.name ?? ''}`} onClose={() => setAsking(null)}>
-        <ThemedText themeColor="textSecondary">No prediction yet. Ask them now, or check them in without one.</ThemedText>
-        <ScoreField label="Their prediction" value={draft} onChangeText={setDraft} />
-        <Button
-          title="Check in with this prediction"
-          disabled={value === null}
-          loading={busy === 'with'}
-          onPress={async () => {
-            if (asking && (await run('with', () => owner.checkIn(asking.participant.id, value)))) setAsking(null);
-          }}
+      {open && (
+        <DoorSheet
+          key={open.participant.id}
+          person={open}
+          todos={predicted === null ? { prediction: !ended, payment: open.charge?.status === 'unpaid', any: true } : todosOf(open)}
+          onClose={() => setOpen(null)}
+          onDone={refresh}
         />
-        <Button
-          title="Check in without one"
-          variant="secondary"
-          loading={busy === 'without'}
-          onPress={async () => {
-            if (asking && (await run('without', () => owner.checkIn(asking.participant.id, null)))) setAsking(null);
-          }}
-        />
-      </Sheet>
+      )}
 
       <WalkInSheet
         visible={walkIn}
@@ -178,6 +178,89 @@ export default function CheckInScreen() {
         onDone={refresh}
       />
     </RefreshScreen>
+  );
+}
+
+/**
+ * One person at the door: only what they are missing, and one button that
+ * saves it all with the check-in. For someone already in: the leftovers, and
+ * Undo.
+ */
+function DoorSheet({
+  person, todos, onClose, onDone,
+}: {
+  person: Person;
+  todos: { prediction: boolean; payment: boolean; any: boolean };
+  onClose: () => void;
+  onDone: () => Promise<void>;
+}) {
+  const [draft, setDraft] = useState('');
+  const [paid, setPaid] = useState(false);
+  const { busy, run } = useAction(onDone);
+  const checkedAt = person.participant.checked_in_at;
+  const prediction = draft.trim() === '' ? null : parseScore(draft);
+  const valid = draft.trim() === '' || prediction !== null;
+  const changed = prediction !== null || paid;
+
+  const save = async () => {
+    let result: DoorCheckIn | null = null;
+    const ok = await run('save', async () => {
+      result = await owner.doorCheckIn(person.participant.id, todos.prediction ? prediction : null, todos.payment && paid);
+    });
+    if (!ok) return;
+    onClose();
+    const done = result as DoorCheckIn | null;
+    if (done?.prediction === 'kept') {
+      showAlert('They had already predicted', `${person.name} made their own prediction on their phone, so theirs was kept. The one you typed was not saved.`);
+    } else if (todos.payment && paid && done?.charge !== 'paid') {
+      showAlert('Not marked paid', `${person.name} has no ticket charge to mark. Check the amounts in Manage.`);
+    }
+  };
+
+  return (
+    <Sheet visible title={checkedAt ? person.name : `Check in ${person.name}`} onClose={onClose}>
+      {person.note && <ThemedText themeColor="textSecondary">{person.note}</ThemedText>}
+      {checkedAt && <Fact icon="checkmark-circle" tone="success" text={`Checked in at ${timeOnly(checkedAt)}.`} />}
+
+      {todos.prediction && (
+        <>
+          <ScoreField label="Their prediction" value={draft} onChangeText={setDraft} autoFocus={!checkedAt} />
+          <ThemedText type="small" themeColor="textSecondary">
+            {checkedAt ? 'Locked in once saved, like any prediction.' : 'Leave it blank to check them in without one. Locked in once saved.'}
+          </ThemedText>
+        </>
+      )}
+
+      {todos.payment && person.charge && (
+        <>
+          <ThemedText type="smallBold">Ticket · {money(person.charge.amount_cents)}</ThemedText>
+          <Choices<'owes' | 'paid'>
+            options={[{ value: 'owes', label: 'Not paid yet' }, { value: 'paid', label: 'Paid' }]}
+            value={paid ? 'paid' : 'owes'}
+            onChange={(value) => setPaid(value === 'paid')}
+          />
+        </>
+      )}
+
+      {checkedAt && !todos.any && <ThemedText themeColor="textSecondary">Nothing missing.</ThemedText>}
+
+      {!checkedAt ? (
+        <Button title="Check in" icon="checkmark" onPress={save} loading={busy === 'save'} disabled={!valid || busy !== null} />
+      ) : (
+        todos.any && <Button title="Save" onPress={save} loading={busy === 'save'} disabled={!valid || !changed || busy !== null} />
+      )}
+      {checkedAt && (
+        <Button
+          title="Undo check-in"
+          variant="destructiveOutline"
+          loading={busy === 'undo'}
+          disabled={busy !== null}
+          onPress={async () => {
+            if (await run('undo', () => owner.undoCheckIn(person.participant.id))) onClose();
+          }}
+        />
+      )}
+    </Sheet>
   );
 }
 

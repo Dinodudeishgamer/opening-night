@@ -43,3 +43,6 @@ yarn-error.*
 
 # Firebase settings for Android: kept out of the public repo, given to EAS builds as a file variable.
 google-services.json
+
+# Firebase service-account keys (server credentials). Never in the public repo.
+*-firebase-adminsdk-*.json

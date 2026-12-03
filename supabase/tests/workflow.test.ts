@@ -589,6 +589,66 @@ test('check-in is Dino\'s, can fill a missing prediction, and supports walk-ins 
     assert.equal(await t.val('postgres', `select seat_label from public.event_participants where id = $1`, [carol]), null);
   }));
 
+test('check-in at the door fills a missing prediction and takes payment, for members and guests, Dino only', () =>
+  inTx(pg, async (t) => {
+    const c = await club(t);
+    // Alice brings a guest; nobody has predicted for them.
+    const n = await night(t, c);
+    const gina = await t.rpc(c.alice.uid, 'add_guest', { p_event_id: n.event, p_name: 'Gina' });
+    await t.rpc(c.owner.uid, 'select_showtime', { p_event_id: n.event, p_showtime_id: n.early, p_confirmation_deadline: inDays(8) });
+    const s = { ...n, ...(await parts(t, c, n)) };
+    const ginaPart = await participantOf(t, s.event, { guest: gina });
+    await t.rpc(c.owner.uid, 'set_confirmation', { p_participant_id: s.dino, p_status: 'attending' });
+    await t.rpc(c.alice.uid, 'set_confirmation', { p_participant_id: s.alice, p_status: 'attending' });
+    await t.rpc(c.alice.uid, 'set_confirmation', { p_participant_id: ginaPart, p_status: 'attending' });
+    await t.rpc(c.bob.uid, 'set_confirmation', { p_participant_id: s.bob, p_status: 'not_attending' });
+    await t.rpc(c.alice.uid, 'submit_prediction', { p_participant_id: s.alice, p_score: 4.25 });
+    await t.rpc(c.owner.uid, 'record_ticket_purchase', { p_event_id: s.event, p_total_cost_cents: 4500 });
+    const charge = (part: string) => t.sql(`select status, marked_paid_by_member_id from public.charges where participant_id = $1`, [part]).then((r) => r[0]);
+    const prediction = (part: string) =>
+      t.sql(`select score::text, is_active, entered_by_member_id from public.predictions where participant_id = $1`, [part]).then((r) => r[0]);
+
+    // Only Dino, and the usual score rule.
+    await t.rpcFails(c.alice.uid, 'door_check_in', { p_participant_id: ginaPart, p_prediction: 3, p_paid: true }, /Only the organizer/);
+    await t.rpcFails(c.owner.uid, 'door_check_in', { p_participant_id: ginaPart, p_prediction: 3.333 }, /0\.00 to 5\.00/);
+    await t.rpcFails(c.owner.uid, 'door_check_in', { p_participant_id: ginaPart, p_prediction: 5.01 }, /0\.00 to 5\.00/);
+    assert.equal(await t.val('postgres', `select checked_in_at from public.event_participants where id = $1`, [ginaPart]), null);
+
+    // The guest: checked in, predicted, paid, in one call; Dino recorded on each.
+    const got = await t.rpc(c.owner.uid, 'door_check_in', { p_participant_id: ginaPart, p_prediction: 3.75, p_paid: true });
+    assert.deepEqual(got, { prediction: 'saved', charge: 'paid', amount_cents: 1500 });
+    assert.equal(await t.val('postgres', `select checked_in_by_member_id from public.event_participants where id = $1`, [ginaPart]), c.owner.id);
+    assert.deepEqual(await prediction(ginaPart), { score: '3.75', is_active: true, entered_by_member_id: c.owner.id });
+    assert.deepEqual(await charge(ginaPart), { status: 'paid', marked_paid_by_member_id: c.owner.id });
+
+    // A member who predicted on their own phone: theirs is kept and says so; they still owe if not marked.
+    assert.deepEqual(await prediction(s.alice), { score: '4.25', is_active: true, entered_by_member_id: c.alice.id });
+    assert.deepEqual(await t.rpc(c.owner.uid, 'door_check_in', { p_participant_id: s.alice, p_prediction: 1 }), { prediction: 'kept', charge: 'unpaid', amount_cents: 1500 });
+    assert.equal((await prediction(s.alice)).score, '4.25');
+
+    // Already checked in: the leftovers alone, with no second check-in.
+    const checkedAt = await t.val('postgres', `select checked_in_at::text from public.event_participants where id = $1`, [s.alice]);
+    assert.deepEqual(await t.rpc(c.owner.uid, 'door_check_in', { p_participant_id: s.alice, p_paid: true }), { prediction: null, charge: 'paid', amount_cents: 1500 });
+    assert.equal(await t.val('postgres', `select checked_in_at::text from public.event_participants where id = $1`, [s.alice]), checkedAt);
+    await t.rpc(c.owner.uid, 'door_check_in', { p_participant_id: s.dino });
+    assert.deepEqual(await t.rpc(c.owner.uid, 'door_check_in', { p_participant_id: s.dino, p_prediction: 2 }), { prediction: 'saved', charge: 'paid', amount_cents: 1500 });
+    assert.equal((await prediction(s.dino)).entered_by_member_id, c.owner.id);
+
+    // Bob had said no, then turned up: checking in charges him, and he can pay in the same step.
+    assert.deepEqual(await t.rpc(c.owner.uid, 'door_check_in', { p_participant_id: s.bob, p_prediction: 0, p_paid: true }), { prediction: 'saved', charge: 'paid', amount_cents: 1500 });
+
+    // Everyone else's rules hold: Bob cannot change what Dino entered for him,
+    // and he now sees the group's predictions, as if he had made his own.
+    await t.rpcFails(c.bob.uid, 'submit_prediction', { p_participant_id: s.bob, p_score: 4 }, /locked in/);
+    assert.equal((await t.q(c.bob.uid, `select 1 from public.predictions`)).length, 4);
+
+    // Once the night is over, predictions are closed here too; ratings are unaffected.
+    await t.rpc(c.owner.uid, 'end_event', { p_event_id: s.event });
+    const carolPart = await participantOf(t, s.event, { member: c.carol.id });
+    await t.rpcFails(c.owner.uid, 'door_check_in', { p_participant_id: carolPart, p_prediction: 3 }, /predictions are closed/);
+    await t.rpc(c.bob.uid, 'submit_rating', { p_event_id: s.event, p_score: 4.5 });
+  }));
+
 /** confirmed(), tickets bought, Dino and Alice checked in with predictions. */
 async function watched(t: Tx, c: Club): Promise<Night & Parts> {
   const s = await confirmed(t, c);

@@ -109,6 +109,13 @@ export interface ScheduledMessage {
   recipients: number;
 }
 
+/** What door_check_in did. `prediction` is 'kept' when they had already made their own. */
+export interface DoorCheckIn {
+  prediction: 'saved' | 'kept' | null;
+  charge: 'paid' | 'unpaid' | null;
+  amount_cents: number | null;
+}
+
 export type WhoAmI =({ outcome: 'ok' } & Me) | { outcome: 'no_member'; pending_invite: boolean };
 
 export const whoami = () => rpc<WhoAmI>('whoami');
@@ -385,6 +392,13 @@ export const owner = {
 
   checkIn: (participantId: string, prediction: number | null) =>
     rpc('check_in', { p_participant_id: participantId, p_prediction: prediction }),
+  /**
+   * Check-in at the door with whatever is missing, in one step: a prediction
+   * (never replaces one they made), and the ticket marked paid. Works on
+   * someone already checked in too. Says what happened.
+   */
+  doorCheckIn: (participantId: string, prediction: number | null, paid: boolean) =>
+    rpc<DoorCheckIn>('door_check_in', { p_participant_id: participantId, p_prediction: prediction, p_paid: paid }),
   undoCheckIn: (participantId: string) => rpc('undo_check_in', { p_participant_id: participantId }),
   /** The guest's place on their movie night becomes this member's own, with everything recorded on it. */
   promoteGuest: (guestId: string, memberId: string) => rpc<string>('promote_guest', { p_guest_id: guestId, p_member_id: memberId }),

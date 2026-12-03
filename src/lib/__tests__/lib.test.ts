@@ -8,7 +8,7 @@ import { ARRIVE_EARLY_MINUTES, arriveBy, DATE_LOCALE, dayTime, firstEmoji, isInv
 import { bySeat, isShowday, tidySeat } from '../seats.ts';
 import { byYear, happensAt, soonestFirst } from '../order.ts';
 import { inboxShows, inboxTarget } from '../inbox.ts';
-import { audienceMembers, nightBadge, nightLine } from '../organizer.ts';
+import { audienceMembers, doorTodos, nightBadge, nightLine } from '../organizer.ts';
 import { ANDROID_INSTALL_LINK, appleCashLink, letterboxdLink, calendarEnd, calendarLocation, calendarNotes, INSTALL_LINK, inviteMessage, mapsLink, trailerLink, venmoLinks } from '../links.ts';
 import { confirmationOpen, isPast, ownerNextStep, ratingOpen, rsvpOpen, stageOf } from '../stage.ts';
 import { eventStats, memberTotals, summarize, tiedNames, verdict } from '../stats.ts';
@@ -411,4 +411,14 @@ test('a message to part of a night reaches members, with guests counted as their
   assert.deepEqual(audienceMembers('unpaid', input).sort(), ['alex', 'gavin']);
   assert.deepEqual(audienceMembers('waiting', input), ['alex']);
   assert.deepEqual(audienceMembers('waiting', { ...input, selected: false }), ['carol']);
+});
+
+test('check-in asks only for what is missing', () => {
+  const none = { prediction: false, payment: false, any: false };
+  assert.deepEqual(doorTodos({ predicted: true, charge: { status: 'paid' } }, false), none);
+  assert.deepEqual(doorTodos({ predicted: true }, false), none); // no tickets yet, nothing to pay
+  assert.deepEqual(doorTodos({ predicted: false, charge: null }, false), { prediction: true, payment: false, any: true });
+  assert.deepEqual(doorTodos({ predicted: true, charge: { status: 'unpaid' } }, false), { prediction: false, payment: true, any: true });
+  // After the night ends predictions are closed, but money can still come in.
+  assert.deepEqual(doorTodos({ predicted: false, charge: { status: 'unpaid' } }, true), { prediction: false, payment: true, any: true });
 });

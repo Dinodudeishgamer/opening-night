@@ -171,10 +171,13 @@ export function Choices<T extends string>({
 }
 
 /** A 0.00-5.00 score, typed. Says so when what was typed is not one. */
-export function ScoreField({ label, value, onChangeText }: { label: string; value: string; onChangeText: (text: string) => void }) {
+export function ScoreField({
+  label, value, onChangeText, autoFocus,
+}: { label: string; value: string; onChangeText: (text: string) => void; autoFocus?: boolean }) {
   const invalid = value.trim() !== '' && parseScore(value) === null;
   return (
     <TextField
+      autoFocus={autoFocus}
       label={label}
       value={value}
       onChangeText={onChangeText}

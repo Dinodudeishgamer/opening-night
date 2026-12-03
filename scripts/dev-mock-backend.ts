@@ -127,6 +127,19 @@ function install(role: string) {
       { batch: 'b2', title: 'Parking is free after 6', body: null, sent_at: days(-4), expires_at: null, recipients: 5, seen: 5 },
     ],
     owner_roster: (a) => participants.filter((p) => p.event_id === a.p_event_id).map((p) => ({ participant_id: p.id, prior_confirmation_status: null, has_prediction: predictions.some((x) => x.participant_id === p.id) })),
+    door_check_in: (a) => {
+      const p = participants.find((x) => x.id === a.p_participant_id)!;
+      p.checked_in_at ??= new Date().toISOString();
+      p.confirmation_status = 'attending';
+      const had = predictions.some((x) => x.participant_id === p.id);
+      if (a.p_prediction !== null && !had) predictions.push({ participant_id: p.id, event_id: p.event_id, score: a.p_prediction, is_active: true });
+      const charge = charges.find((x) => x.participant_id === p.id);
+      if (charge && a.p_paid) Object.assign(charge, { status: 'paid', paid_at: new Date().toISOString() });
+      return { prediction: a.p_prediction === null ? null : had ? 'kept' : 'saved', charge: charge?.status ?? null, amount_cents: charge?.amount_cents ?? null };
+    },
+    undo_check_in: (a) => {
+      participants.find((x) => x.id === a.p_participant_id)!.checked_in_at = null;
+    },
   };
 
   const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });

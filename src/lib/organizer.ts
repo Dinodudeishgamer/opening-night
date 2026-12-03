@@ -113,3 +113,14 @@ export function audienceMembers(audience: Exclude<Audience, 'pick'>, input: Audi
   const ids = people.map((p) => p.member_id ?? (p.guest_id ? input.hostOf(p.guest_id) : null)).filter((id): id is string => !!id && active.has(id) && id !== input.me);
   return [...new Set(ids)];
 }
+
+/**
+ * What is still missing for someone at the door: their prediction (until the
+ * night ends, when predictions close) and an unpaid ticket. Nothing missing
+ * means one tap checks them in.
+ */
+export function doorTodos(person: { predicted: boolean; charge?: { status: 'paid' | 'unpaid' } | null }, ended: boolean): { prediction: boolean; payment: boolean; any: boolean } {
+  const prediction = !person.predicted && !ended;
+  const payment = person.charge?.status === 'unpaid';
+  return { prediction, payment, any: prediction || payment };
+}
