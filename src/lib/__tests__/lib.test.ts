@@ -12,6 +12,7 @@ import { audienceMembers, checkInNotice, doorGroups, endNightWarning, doorState,
 import { ANDROID_INSTALL_LINK, appleCashLink, letterboxdLink, calendarEnd, calendarLocation, calendarNotes, INSTALL_LINK, inviteMessage, mapsLink, trailerLink, venmoLinks } from '../links.ts';
 import { confirmationOpen, isPast, ownerNextStep, predictionOpen, ratingOpen, rsvpOpen, stageOf } from '../stage.ts';
 import { forgetSettings, readSavedSettings, SETTINGS_KEY, settingsWithFallback } from '../settings-cache.ts';
+import { runBatch } from '../batch.ts';
 import { eventStats, memberTotals, summarize, tiedNames, verdict } from '../stats.ts';
 
 const NOW = new Date('2026-10-05T12:00:00Z');
@@ -518,4 +519,24 @@ test('predictions close when the movie starts, except for Dino, and when the nig
   assert.equal(predictionOpen(open, at(-0.01), false, NOW), false);
   assert.equal(predictionOpen(open, at(-1), true, NOW), true);
   assert.equal(predictionOpen({ ended_at: at(-0.5) }, at(-3), true, NOW), false);
+});
+
+test('a batch keeps going past failures, tries each twice, and hands back what failed', async () => {
+  const attempts = new Map<string, number>();
+  const progress: string[] = [];
+  const result = await runBatch(
+    ['a', 'flaky', 'broken', 'd'],
+    async (item) => {
+      const n = (attempts.get(item) ?? 0) + 1;
+      attempts.set(item, n);
+      if (item === 'broken' || (item === 'flaky' && n === 1)) throw new Error('no signal');
+    },
+    (finished, total) => progress.push(`${finished}/${total}`),
+  );
+  assert.deepEqual(result, { done: 3, failed: ['broken'] });
+  assert.equal(attempts.get('flaky'), 2);
+  assert.equal(attempts.get('broken'), 2);
+  assert.equal(attempts.get('a'), 1);
+  assert.deepEqual(progress, ['1/4', '2/4', '3/4', '4/4']);
+  assert.deepEqual(await runBatch([], async () => {}), { done: 0, failed: [] });
 });

@@ -10,6 +10,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Platform } from 'react-native';
 
 import { actions, ApiError } from '@/lib/api';
+import { type BatchResult, runBatch } from '@/lib/batch';
 import { supabase } from '@/lib/supabase';
 
 const PHOTO_BUCKET = 'event-photos';
@@ -90,30 +91,36 @@ async function pick(options: ImagePicker.ImagePickerOptions): Promise<ImagePicke
   return result.canceled ? [] : result.assets;
 }
 
-/**
- * Lets the member choose photos and adds them to the event. Returns how many
- * were added. Only someone checked in to the event can do this; the bucket
- * and the database both refuse anyone else.
- */
-export async function addEventPhotos(eventId: string, memberId: string): Promise<{ added: number; denied: boolean }> {
-  const assets = await pick({ allowsMultipleSelection: true, selectionLimit: 10 });
-  if (assets === 'denied') return { added: 0, denied: true };
-  let added = 0;
-  for (const asset of assets) {
-    const rendered = await render(asset, { maxEdge: PHOTO_MAX_PX }, 0.82);
-    const path = `${eventId}/${memberId}/${fileId()}.jpg`;
-    const upload = await supabase.storage.from(PHOTO_BUCKET).upload(path, rendered.bytes, { contentType: 'image/jpeg', upsert: false });
-    if (upload.error) throw new ApiError('Could not upload that photo. Only people who were checked in can add photos.', 'upload');
-    try {
-      await actions.registerPhoto(eventId, path, rendered.width, rendered.height, rendered.bytes.byteLength);
-    } catch (error) {
-      // Do not leave a file nobody can see.
-      await supabase.storage.from(PHOTO_BUCKET).remove([path]);
-      throw error;
-    }
-    added += 1;
+/** Lets the member choose up to ten photos. Nothing is uploaded yet. */
+export async function pickEventPhotos(): Promise<ImagePicker.ImagePickerAsset[] | 'denied'> {
+  return pick({ allowsMultipleSelection: true, selectionLimit: 10 });
+}
+
+/** Shrinks one photo and adds it to the event. Throws if any step fails, leaving nothing behind. */
+async function uploadEventPhoto(eventId: string, memberId: string, asset: ImagePicker.ImagePickerAsset): Promise<void> {
+  const rendered = await render(asset, { maxEdge: PHOTO_MAX_PX }, 0.82);
+  const path = `${eventId}/${memberId}/${fileId()}.jpg`;
+  const upload = await supabase.storage.from(PHOTO_BUCKET).upload(path, rendered.bytes, { contentType: 'image/jpeg', upsert: false });
+  if (upload.error) throw new ApiError('Could not upload that photo. Only people who were checked in can add photos.', 'upload');
+  try {
+    await actions.registerPhoto(eventId, path, rendered.width, rendered.height, rendered.bytes.byteLength);
+  } catch (error) {
+    // Do not leave a file nobody can see.
+    await supabase.storage.from(PHOTO_BUCKET).remove([path]).catch(() => {});
+    throw error;
   }
-  return { added, denied: false };
+}
+
+/**
+ * Adds the chosen photos to the event one at a time. One that fails does not
+ * stop the rest: each gets a second try, and those that still fail come back
+ * so they can be tried again. Only someone checked in to the event can do
+ * this; the bucket and the database both refuse anyone else.
+ */
+export function uploadEventPhotos(
+  eventId: string, memberId: string, assets: ImagePicker.ImagePickerAsset[], onProgress?: (finished: number, total: number) => void,
+): Promise<BatchResult<ImagePicker.ImagePickerAsset>> {
+  return runBatch(assets, (asset) => uploadEventPhoto(eventId, memberId, asset), onProgress);
 }
 
 /** Removes a photo: the list entry first (which is what authorizes it), then the file. */
