@@ -187,3 +187,12 @@ export function doorGroups<T>(items: T[], state: (item: T) => { checkedIn: boole
   }
   return groups;
 }
+
+/** What the check-in screen warns about before the first tap, if anything. */
+export function checkInNotice(event: Pick<EventRow, 'selected_showtime_id' | 'tickets_purchased_at' | 'ended_at'>): { text: string; tone: Tone } | null {
+  if (!event.selected_showtime_id) return { text: 'Select a showtime before checking anyone in.', tone: 'warning' };
+  if (!event.tickets_purchased_at && !event.ended_at) {
+    return { text: 'Tickets are not recorded yet, so nobody has a charge to mark paid here. Record them in Manage first to take payment at the door.', tone: 'warning' };
+  }
+  return null;
+}

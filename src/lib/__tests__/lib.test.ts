@@ -8,7 +8,7 @@ import { ARRIVE_EARLY_MINUTES, arriveBy, DATE_LOCALE, dayTime, firstEmoji, isInv
 import { bySeat, isShowday, tidySeat } from '../seats.ts';
 import { byYear, happensAt, soonestFirst } from '../order.ts';
 import { inboxShows, inboxTarget } from '../inbox.ts';
-import { audienceMembers, doorGroups, doorState, doorTodos, nightBadge, nightLine, requestId, settleDoor } from '../organizer.ts';
+import { audienceMembers, checkInNotice, doorGroups, doorState, doorTodos, nightBadge, nightLine, requestId, settleDoor } from '../organizer.ts';
 import { ANDROID_INSTALL_LINK, appleCashLink, letterboxdLink, calendarEnd, calendarLocation, calendarNotes, INSTALL_LINK, inviteMessage, mapsLink, trailerLink, venmoLinks } from '../links.ts';
 import { confirmationOpen, isPast, ownerNextStep, ratingOpen, rsvpOpen, stageOf } from '../stage.ts';
 import { forgetSettings, readSavedSettings, SETTINGS_KEY, settingsWithFallback } from '../settings-cache.ts';
@@ -489,4 +489,13 @@ test('the check-in list groups who is still to arrive, who said no, and who is i
   assert.deepEqual(groups.toArrive.map((p) => p.name), ['Ann', 'Ed']);
   assert.deepEqual(groups.declined.map((p) => p.name), ['Cy']);
   assert.deepEqual(groups.checkedIn.map((p) => p.name), ['Bo', 'Di']);
+});
+
+test('check-in warns when there is no showtime, or no tickets to take payment for', () => {
+  const night = { selected_showtime_id: 's1', tickets_purchased_at: at(-24), ended_at: null };
+  assert.equal(checkInNotice(night), null);
+  assert.match(checkInNotice({ ...night, selected_showtime_id: null })!.text, /Select a showtime/);
+  assert.match(checkInNotice({ ...night, tickets_purchased_at: null })!.text, /Tickets are not recorded/);
+  // After the night, there is nothing left to warn about.
+  assert.equal(checkInNotice({ ...night, tickets_purchased_at: null, ended_at: at(-1) }), null);
 });

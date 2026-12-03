@@ -37,7 +37,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { messageOf, owner } from '@/lib/api';
 import { showAlert } from '@/lib/dialogs';
 import { CONFIRMATION_LABEL, memberName, money, parseScore, timeOnly } from '@/lib/format';
-import { type DoorPatch, type DoorState, doorGroups, doorState, doorTodos, requestId, settleDoor } from '@/lib/organizer';
+import { checkInNotice, type DoorPatch, type DoorState, doorGroups, doorState, doorTodos, requestId, settleDoor } from '@/lib/organizer';
 import { tidySeat } from '@/lib/seats';
 import { useSession } from '@/lib/session';
 
@@ -128,6 +128,7 @@ export default function CheckInScreen() {
 
   const { event } = bundle;
   const ended = event.ended_at !== null;
+  const notice = checkInNotice(event);
   const shown = (person: Person) => doorState(serverState(person), patches[person.participant.id]);
   const todosOf = (person: Person) => {
     const now = shown(person);
@@ -247,7 +248,7 @@ export default function CheckInScreen() {
           {checkedIn} checked in · {people.filter((person) => person.participant.confirmation_status === 'attending').length} confirmed
         </ThemedText>
       </View>
-      {!event.selected_showtime_id && <Fact icon="alert-circle-outline" tone="warning" text="Select a showtime before checking anyone in." />}
+      {notice && <Fact icon="alert-circle-outline" tone={notice.tone} text={notice.text} />}
 
       {groups.toArrive.length > 0 && <GroupLabel text={`Still to arrive · ${groups.toArrive.length}`} />}
       {groups.toArrive.map(row)}
