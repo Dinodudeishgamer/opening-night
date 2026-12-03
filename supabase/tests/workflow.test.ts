@@ -649,6 +649,40 @@ test('check-in at the door fills a missing prediction and takes payment, for mem
     await t.rpc(c.bob.uid, 'submit_rating', { p_event_id: s.event, p_score: 4.5 });
   }));
 
+test('a walk-in is one step with seat and payment, and a retry never adds them twice', () =>
+  inTx(pg, async (t) => {
+    const c = await club(t);
+    const s = await confirmed(t, c);
+    await t.rpc(c.owner.uid, 'record_ticket_purchase', { p_event_id: s.event, p_total_cost_cents: 3000 });
+    const request = '11111111-2222-4333-8444-555555555555';
+    const args = { p_event_id: s.event, p_request_id: request, p_guest_name: 'Walt', p_host_member_id: c.bob.id, p_prediction: 3.5, p_seat: ' f 9 ', p_paid: true };
+
+    await t.rpcFails(c.alice.uid, 'walk_in', args, /Only the organizer/);
+    await t.rpcFails(c.owner.uid, 'walk_in', { ...args, p_request_id: null }, /request id/);
+    // Anything wrong undoes all of it: no guest is left behind.
+    await t.rpcFails(c.owner.uid, 'walk_in', { ...args, p_seat: 'X'.repeat(21) }, /at most 20/);
+    assert.equal(await t.val('postgres', `select count(*)::int from public.guests where display_name = 'Walt'`), 0);
+
+    const walt = await t.rpc(c.owner.uid, 'walk_in', args);
+    assert.deepEqual((await t.sql(`
+      select p.seat_label, p.checked_in_at is not null as checked, p.checked_in_by_member_id = $2 as by_dino,
+             c.status, c.amount_cents, pr.score::text as prediction
+      from public.event_participants p join public.charges c on c.participant_id = p.id
+      join public.predictions pr on pr.participant_id = p.id where p.id = $1`, [walt, c.owner.id]))[0],
+      { seat_label: 'F9', checked: true, by_dino: true, status: 'paid', amount_cents: 1500, prediction: '3.50' });
+
+    // The answer was lost and Dino tapped again: the same person, nothing added.
+    assert.equal(await t.rpc(c.owner.uid, 'walk_in', args), walt);
+    assert.equal(await t.val('postgres', `select count(*)::int from public.guests where display_name = 'Walt'`), 1);
+    assert.equal(await t.val('postgres', `select count(*)::int from public.charges where event_id = $1`, [s.event]), 3);
+
+    // A member walk-in with nothing extra, under a new request.
+    const carol = await t.rpc(c.owner.uid, 'walk_in', { p_event_id: s.event, p_request_id: '21111111-2222-4333-8444-555555555555', p_member_id: c.carol.id });
+    assert.deepEqual((await t.sql(`select p.seat_label, c.status from public.event_participants p join public.charges c on c.participant_id = p.id where p.id = $1`, [carol]))[0],
+      { seat_label: null, status: 'unpaid' });
+    await t.fails(c.owner.uid, `select * from private.walk_in_requests`, [], /permission denied/);
+  }));
+
 /** confirmed(), tickets bought, Dino and Alice checked in with predictions. */
 async function watched(t: Tx, c: Club): Promise<Night & Parts> {
   const s = await confirmed(t, c);

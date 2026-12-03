@@ -34,10 +34,10 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { TextField } from '@/components/ui/text-field';
 import { Font, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { actions, messageOf, owner } from '@/lib/api';
+import { messageOf, owner } from '@/lib/api';
 import { showAlert } from '@/lib/dialogs';
 import { CONFIRMATION_LABEL, memberName, money, parseScore, timeOnly } from '@/lib/format';
-import { type DoorPatch, type DoorState, doorState, doorTodos, settleDoor } from '@/lib/organizer';
+import { type DoorPatch, type DoorState, doorState, doorTodos, requestId, settleDoor } from '@/lib/organizer';
 import { tidySeat } from '@/lib/seats';
 import { useSession } from '@/lib/session';
 
@@ -370,18 +370,14 @@ function WalkInSheet({
   const prediction = draft.trim() === '' ? null : parseScore(draft);
   const ready = (kind === 'member' ? memberId !== null : guestName.trim() !== '' && hostId !== null) && (draft.trim() === '' || prediction !== null);
 
+  // One id per walk-in, kept through retries so a lost answer never adds them twice.
+  const request = useRef(requestId());
+
   const add = async () => {
     const who = kind === 'member' ? { memberId: memberId! } : { guestName: guestName.trim(), hostMemberId: hostId! };
-    const added = async () => {
-      const participantId = await owner.addWalkIn(eventId, who, prediction);
-      // The seat and the money, in the same step, as at the door.
-      if (tidySeat(seat)) await actions.setSeat(participantId, tidySeat(seat));
-      if (paid) {
-        const charge = await owner.chargeFor(participantId);
-        if (charge) await owner.setChargePaid(charge, true);
-      }
-    };
+    const added = () => owner.walkIn(eventId, request.current, who, { prediction, seat: tidySeat(seat), paid });
     if (await run('add', added)) {
+      request.current = requestId();
       setMemberId(null);
       setGuestName('');
       setHostId(null);

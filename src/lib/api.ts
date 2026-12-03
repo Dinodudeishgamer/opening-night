@@ -407,6 +407,19 @@ export const owner = {
       p_event_id: eventId, p_member_id: who.memberId ?? null, p_guest_name: who.guestName ?? null,
       p_host_member_id: who.hostMemberId ?? null, p_prediction: prediction,
     }),
+  /**
+   * A walk-in, checked in with their prediction, seat and payment, in one
+   * step. `requestId` stays the same across retries of one walk-in, so a retry
+   * never adds them twice. Returns their participant id.
+   */
+  walkIn: (
+    eventId: string, requestId: string, who: { memberId?: string; guestName?: string; hostMemberId?: string },
+    extra: { prediction: number | null; seat: string | null; paid: boolean },
+  ) =>
+    rpc<string>('walk_in', {
+      p_event_id: eventId, p_request_id: requestId, p_member_id: who.memberId ?? null, p_guest_name: who.guestName ?? null,
+      p_host_member_id: who.hostMemberId ?? null, p_prediction: extra.prediction, p_seat: extra.seat, p_paid: extra.paid,
+    }),
   endEvent: (eventId: string) => rpc('end_event', { p_event_id: eventId }),
   reopenEvent: (eventId: string) => rpc('reopen_event', { p_event_id: eventId }),
   setPrediction: (participantId: string, score: number) => rpc('owner_set_prediction', { p_participant_id: participantId, p_score: score }),

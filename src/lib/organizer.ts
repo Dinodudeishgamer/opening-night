@@ -163,3 +163,13 @@ export function settleDoor(patches: Record<string, DoorPatch>, server: (id: stri
   }
   return left;
 }
+
+/**
+ * A fresh id for one attempt at something that must not happen twice (a
+ * walk-in): the phone keeps it across retries, so the server can tell a
+ * retry from a new request. Shaped like a v4 UUID; not a secret.
+ */
+export function requestId(random: () => number = Math.random): string {
+  const hex = (n: number) => Array.from({ length: n }, () => Math.floor(random() * 16).toString(16)).join('');
+  return `${hex(8)}-${hex(4)}-4${hex(3)}-${(8 + Math.floor(random() * 4)).toString(16)}${hex(3)}-${hex(12)}`;
+}

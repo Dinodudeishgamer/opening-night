@@ -8,7 +8,7 @@ import { ARRIVE_EARLY_MINUTES, arriveBy, DATE_LOCALE, dayTime, firstEmoji, isInv
 import { bySeat, isShowday, tidySeat } from '../seats.ts';
 import { byYear, happensAt, soonestFirst } from '../order.ts';
 import { inboxShows, inboxTarget } from '../inbox.ts';
-import { audienceMembers, doorState, doorTodos, nightBadge, nightLine, settleDoor } from '../organizer.ts';
+import { audienceMembers, doorState, doorTodos, nightBadge, nightLine, requestId, settleDoor } from '../organizer.ts';
 import { ANDROID_INSTALL_LINK, appleCashLink, letterboxdLink, calendarEnd, calendarLocation, calendarNotes, INSTALL_LINK, inviteMessage, mapsLink, trailerLink, venmoLinks } from '../links.ts';
 import { confirmationOpen, isPast, ownerNextStep, ratingOpen, rsvpOpen, stageOf } from '../stage.ts';
 import { eventStats, memberTotals, summarize, tiedNames, verdict } from '../stats.ts';
@@ -438,4 +438,12 @@ test('a tap at the door shows at once and gives way to the server field by field
   server.a.predicted = true;
   server.b.checkedIn = false;
   assert.deepEqual(settleDoor(patches, (id) => server[id]), {});
+});
+
+test('request ids look like UUIDs and differ', () => {
+  const shape = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const ids = new Set(Array.from({ length: 50 }, () => requestId()));
+  assert.equal(ids.size, 50);
+  for (const id of ids) assert.match(id, shape);
+  assert.match(requestId(() => 0.9999), shape);
 });
