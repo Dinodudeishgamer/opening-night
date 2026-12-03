@@ -14,6 +14,7 @@ import { confirmationOpen, isPast, ownerNextStep, predictionOpen, ratingOpen, rs
 import { forgetSettings, readSavedSettings, SETTINGS_KEY, settingsWithFallback } from '../settings-cache.ts';
 import { runBatch } from '../batch.ts';
 import { forgetSaved, loadOrSaved, readCopy, SAVED_PREFIX } from '../offline-cache.ts';
+import { type DoorCall, flush, patchOf } from '../outbox.ts';
 import { eventStats, memberTotals, summarize, tiedNames, verdict } from '../stats.ts';
 
 const NOW = new Date('2026-10-05T12:00:00Z');
@@ -573,4 +574,29 @@ test('loads are saved, and the saved copy stands in (marked as saved) when there
   assert.equal(await readCopy(store, 'broken'), null);
   await forgetSaved(store);
   assert.deepEqual([...data.keys()], ['opening-night:intro-seen']);
+});
+
+test('check-ins made with no signal wait in order and go out when it returns', async () => {
+  const call = (id: string, kind: 'door' | 'undo', extra: Partial<{ prediction: number | null; paid: boolean }> = {}): DoorCall =>
+    kind === 'door'
+      ? { id, kind, participantId: `p-${id}`, name: id, prediction: extra.prediction ?? null, paid: extra.paid ?? false, queuedAt: at(0) }
+      : { id, kind, participantId: `p-${id}`, name: id, queuedAt: at(0) };
+  assert.deepEqual(patchOf(call('a', 'door', { prediction: 3.5, paid: true })), { checkedIn: true, predicted: true, paid: true });
+  assert.deepEqual(patchOf(call('a', 'door')), { checkedIn: true });
+  assert.deepEqual(patchOf(call('a', 'undo')), { checkedIn: false });
+
+  const queue = [call('a', 'door'), call('b', 'door', { prediction: 2 }), call('c', 'door'), call('d', 'undo')];
+  // Signal for two calls, then gone again: the rest wait, in order.
+  let budget = 2;
+  const first = await flush(queue, async () => (budget-- > 0 ? { outcome: 'done' } : { outcome: 'offline' }));
+  assert.deepEqual(first.sent.map((c) => c.id), ['a', 'b']);
+  assert.deepEqual(first.left.map((c) => c.id), ['c', 'd']);
+
+  // Back: one is refused (dropped, reported), one comes with a note.
+  const second = await flush(first.left, async (c) =>
+    c.id === 'c' ? { outcome: 'refused', message: 'That person is not on this event.' } : { outcome: 'done', problem: 'Already predicted.' },
+  );
+  assert.deepEqual(second.left, []);
+  assert.deepEqual(second.refused.map((r) => r.call.id), ['c']);
+  assert.deepEqual(second.notes.map((n) => [n.call.id, n.problem]), [['d', 'Already predicted.']]);
 });

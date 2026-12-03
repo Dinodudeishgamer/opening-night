@@ -28,6 +28,9 @@ export class ApiError extends Error {
 const SPEAKABLE = new Set(['P0001', 'P0002', '22023', '42501']);
 
 function toApiError(error: { code?: string; message?: string } | null | undefined): ApiError {
+  // A request that never reached the server comes back with no code at all
+  // ("Network request failed", "Failed to fetch"): no signal.
+  if (error && !error.code) return new ApiError('No signal. Check your connection and try again.', 'offline');
   const code = error?.code ?? 'error';
   if (SPEAKABLE.has(code) && error?.message && !/permission denied|violates|relation|function/i.test(error.message)) {
     return new ApiError(error.message, code);
@@ -36,6 +39,11 @@ function toApiError(error: { code?: string; message?: string } | null | undefine
   if (code === '23505') return new ApiError('That already exists.', code);
   if (code === '23514') return new ApiError('That value is not allowed.', code);
   return new ApiError('Something went wrong. Check your connection and try again.', code);
+}
+
+/** Whether the request failed for want of a connection, so it is worth sending again later. */
+export function isOffline(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'offline';
 }
 
 export function messageOf(error: unknown): string {

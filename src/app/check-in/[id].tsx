@@ -9,15 +9,19 @@
 //
 // Made for a lobby with bad signal: a tap shows on its row at once and the
 // next person can be tapped straight away. Only that row waits for the
-// server; the page reloads quietly once the taps stop. A tap that fails puts
+// server; the page reloads quietly once the taps stop. A tap made with no
+// signal keeps its row as tapped and waits on the phone ("Waiting for
+// signal"), in order, and goes out by itself when there is signal again,
+// even after the app is closed and reopened. A tap the server refuses puts
 // its row back and says so.
 //
 // Whether someone has predicted is shown; what they predicted is not, so
 // Dino stays as blind as everyone else until he has made his own.
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, StyleSheet, View } from 'react-native';
 
 import { buildPeople, type Person, useEventBundle } from '@/components/event/context';
 import { eventTitle } from '@/components/event-card';
@@ -34,10 +38,12 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { TextField } from '@/components/ui/text-field';
 import { Font, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { messageOf, owner } from '@/lib/api';
+import { isOffline, messageOf, owner } from '@/lib/api';
 import { showAlert } from '@/lib/dialogs';
 import { CONFIRMATION_LABEL, memberName, money, parseScore, timeOnly } from '@/lib/format';
 import { checkInNotice, type DoorPatch, type DoorState, doorGroups, doorState, doorTodos, requestId, settleDoor } from '@/lib/organizer';
+import { readCopy, saveCopy } from '@/lib/offline-cache';
+import { type DoorCall, flush, patchOf, type Sent } from '@/lib/outbox';
 import { tidySeat } from '@/lib/seats';
 import { useSession } from '@/lib/session';
 
@@ -55,6 +61,18 @@ export default function CheckInScreen() {
   const [walkIn, setWalkIn] = useState(walkin === '1');
   const [patches, setPatches] = useState<Record<string, DoorPatch>>({});
   const [working, setWorking] = useState<Record<string, boolean>>({});
+  // Taps waiting for signal, oldest first, kept on the phone.
+  const [queue, setQueue] = useState<DoorCall[]>([]);
+  const queueRef = useRef<DoorCall[]>([]);
+  const updateQueue = useCallback(
+    (change: (current: DoorCall[]) => DoorCall[]) => {
+      const next = change(queueRef.current);
+      queueRef.current = next;
+      setQueue(next);
+      void saveCopy(AsyncStorage, `outbox:${id}`, next);
+    },
+    [id],
+  );
 
   // Whether each person has predicted comes from the organizer's roster: the
   // predictions themselves are hidden from Dino until he has made his own.
@@ -95,19 +113,108 @@ export default function CheckInScreen() {
     [predicted],
   );
 
+  /** Sends one tap. Never throws: says whether it went, needs signal, or was refused. */
+  const perform = useCallback(async (call: DoorCall): Promise<Sent> => {
+    try {
+      if (call.kind === 'undo') {
+        await owner.undoCheckIn(call.participantId);
+        return { outcome: 'done' };
+      }
+      const result = await owner.doorCheckIn(call.participantId, call.prediction, call.paid);
+      if (result.prediction === 'kept') {
+        return { outcome: 'done', problem: 'They made their own prediction on their phone, so theirs was kept. The one you typed was not saved.' };
+      }
+      if (call.paid && result.charge !== 'paid') {
+        // The row must not go on saying Paid.
+        setPatches((current) => ({ ...current, [call.participantId]: { ...current[call.participantId], paid: undefined } }));
+        return { outcome: 'done', problem: 'They have no ticket charge to mark paid. Check the amounts in Manage.' };
+      }
+      return { outcome: 'done' };
+    } catch (error) {
+      return isOffline(error) ? { outcome: 'offline' } : { outcome: 'refused', message: messageOf(error) };
+    }
+  }, []);
+
+  const dropPatch = (pid: string) =>
+    setPatches((current) => {
+      const { [pid]: _dropped, ...rest } = current;
+      return rest;
+    });
+
+  // Sends what is waiting, in order, stopping at the first that still has no signal.
+  const flushing = useRef(false);
+  const sendWaiting = useCallback(async () => {
+    if (flushing.current || queueRef.current.length === 0) return;
+    flushing.current = true;
+    try {
+      const result = await flush(queueRef.current, perform);
+      const handled = new Set([...result.sent, ...result.refused.map((entry) => entry.call)].map((call) => call.id));
+      updateQueue((current) => current.filter((call) => !handled.has(call.id)));
+      for (const { call, message } of result.refused) {
+        dropPatch(call.participantId);
+        showAlert(`${call.name}: that did not go through`, `${message}\n\nTheir row is back as it was.`);
+      }
+      for (const { call, problem } of result.notes) showAlert(call.name, problem);
+      if (handled.size > 0) reloadSoon();
+    } finally {
+      flushing.current = false;
+    }
+  }, [perform, updateQueue, reloadSoon]);
+
+  // Taps left waiting when the app was closed: shown as tapped, and sent.
+  useEffect(() => {
+    let current = true;
+    void readCopy<DoorCall[]>(AsyncStorage, `outbox:${id}`).then((saved) => {
+      if (!current || !saved || saved.value.length === 0) return;
+      queueRef.current = [...saved.value, ...queueRef.current.filter((call) => !saved.value.some((old) => old.id === call.id))];
+      setQueue(queueRef.current);
+      setPatches((patchesNow) => {
+        const next = { ...patchesNow };
+        for (const call of queueRef.current) next[call.participantId] = { ...next[call.participantId], ...patchOf(call) };
+        return next;
+      });
+      void sendWaiting();
+    });
+    return () => {
+      current = false;
+    };
+    // Once per night opened; sendWaiting reads the queue through its ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  // While anything waits: try every 15 seconds, and whenever the app comes back to the front.
+  useEffect(() => {
+    if (queue.length === 0) return;
+    const timerId = setInterval(() => void sendWaiting(), 15_000);
+    const listener = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void sendWaiting();
+    });
+    return () => {
+      clearInterval(timerId);
+      listener.remove();
+    };
+  }, [queue.length, sendWaiting]);
+
+  const pullToRefresh = useCallback(async () => {
+    await sendWaiting();
+    await refresh();
+  }, [sendWaiting, refresh]);
+
+  const waitingIds = useMemo(() => new Set(queue.map((call) => call.participantId)), [queue]);
+
   // As fresh loads arrive, the server takes over from the taps it has caught up with.
   useEffect(() => {
     const byId = new Map(people.map((person) => [person.participant.id, person]));
     setPatches((current) => {
       const next = settleDoor(current, (pid) => {
         const person = byId.get(pid);
-        return person && !working[pid] ? serverState(person) : undefined;
+        return person && !working[pid] && !waitingIds.has(pid) ? serverState(person) : undefined;
       });
-      // Rows still waiting on the server keep their patch as it is.
-      for (const pid of Object.keys(working)) if (current[pid]) next[pid] = current[pid];
+      // Rows still waiting on the server, or for signal, keep their patch as it is.
+      for (const pid of [...Object.keys(working), ...waitingIds]) if (current[pid]) next[pid] = current[pid];
       return next;
     });
-  }, [people, serverState, working]);
+  }, [people, serverState, working, waitingIds]);
 
   if (!isOwner) {
     return (
@@ -147,6 +254,7 @@ export default function CheckInScreen() {
     const now = shown(person);
     const todos = todosOf(person);
     const waiting = working[p.id] === true;
+    const queued = waitingIds.has(p.id);
     return (
       <Pressable
         key={p.id}
@@ -167,6 +275,7 @@ export default function CheckInScreen() {
               {predicted !== null && (
                 <StatusBadge label={now.predicted ? 'Predicted' : 'No prediction'} tone={now.predicted ? 'success' : ended ? 'muted' : 'warning'} />
               )}
+              {queued && <StatusBadge label="Waiting for signal" tone="warning" />}
               {person.charge && (
                 <StatusBadge
                   label={now.paid ? 'Paid' : person.charge.claimed_paid_at ? `Says paid ${money(person.charge.amount_cents)}` : `Owes ${money(person.charge.amount_cents)}`}
@@ -177,6 +286,8 @@ export default function CheckInScreen() {
           </View>
           {waiting ? (
             <ActivityIndicator style={styles.state} color={theme.textSecondary} />
+          ) : queued ? (
+            <Ionicons name="time-outline" size={34} color={theme.warning} />
           ) : (
             <Ionicons
               name={now.checkedIn ? (todos.any ? 'checkmark-circle-outline' : 'checkmark-circle') : todos.any ? 'create-outline' : 'ellipse-outline'}
@@ -189,21 +300,27 @@ export default function CheckInScreen() {
     );
   };
 
-  /** Shows the change on the row at once, sends it, and puts the row back if it fails. */
-  function send(person: Person, patch: DoorPatch, call: () => Promise<string | null>) {
-    const pid = person.participant.id;
-    setPatches((current) => ({ ...current, [pid]: { ...current[pid], ...patch } }));
+  /**
+   * Shows the tap on the row at once and sends it. With no signal it waits on
+   * the phone and goes later; behind other waiting taps it waits its turn, so
+   * one person's check-in and undo never swap.
+   */
+  function submit(call: DoorCall) {
+    const pid = call.participantId;
+    setPatches((current) => ({ ...current, [pid]: { ...current[pid], ...patchOf(call) } }));
+    if (queueRef.current.length > 0) {
+      updateQueue((current) => [...current, call]);
+      void sendWaiting();
+      return;
+    }
     setWorking((current) => ({ ...current, [pid]: true }));
-    call()
-      .then((problem) => {
-        if (problem) showAlert(person.name, problem);
-      })
-      .catch((error) => {
-        setPatches((current) => {
-          const { [pid]: _dropped, ...rest } = current;
-          return rest;
-        });
-        showAlert(`${person.name}: that did not go through`, `${messageOf(error)}\n\nTheir row is back as it was. Try again.`);
+    void perform(call)
+      .then((result) => {
+        if (result.outcome === 'offline') updateQueue((current) => [...current, call]);
+        else if (result.outcome === 'refused') {
+          dropPatch(pid);
+          showAlert(`${call.name}: that did not go through`, `${result.message}\n\nTheir row is back as it was. Try again.`);
+        } else if (result.problem) showAlert(call.name, result.problem);
       })
       .finally(() => {
         setWorking((current) => {
@@ -215,26 +332,12 @@ export default function CheckInScreen() {
   }
 
   function checkIn(person: Person, prediction: number | null, paid: boolean) {
-    const patch: DoorPatch = { checkedIn: true };
-    if (prediction !== null) patch.predicted = true;
-    if (paid) patch.paid = true;
-    send(person, patch, async () => {
-      const result = await owner.doorCheckIn(person.participant.id, prediction, paid);
-      if (result.prediction === 'kept') return 'They made their own prediction on their phone, so theirs was kept. The one you typed was not saved.';
-      if (paid && result.charge !== 'paid') {
-        // The row must not go on saying Paid.
-        setPatches((current) => ({ ...current, [person.participant.id]: { ...current[person.participant.id], paid: undefined } }));
-        return 'They have no ticket charge to mark paid. Check the amounts in Manage.';
-      }
-      return null;
-    });
+    const base = { id: requestId(), participantId: person.participant.id, name: person.name, queuedAt: new Date().toISOString() };
+    submit({ ...base, kind: 'door', prediction, paid });
   }
 
   function undo(person: Person) {
-    send(person, { checkedIn: false }, async () => {
-      await owner.undoCheckIn(person.participant.id);
-      return null;
-    });
+    submit({ id: requestId(), kind: 'undo', participantId: person.participant.id, name: person.name, queuedAt: new Date().toISOString() });
   }
 
   function tap(person: Person) {
@@ -243,7 +346,7 @@ export default function CheckInScreen() {
   }
 
   return (
-    <RefreshScreen onRefresh={refresh} edges={['top', 'bottom', 'left', 'right']}>
+    <RefreshScreen onRefresh={pullToRefresh} edges={['top', 'bottom', 'left', 'right']}>
       <BackHeader title="Check-in" />
       <View>
         <ThemedText style={styles.title}>{eventTitle(event)}</ThemedText>
@@ -252,6 +355,16 @@ export default function CheckInScreen() {
         </ThemedText>
       </View>
       <SavedCopyNote savedAt={savedAt} />
+      {queue.length > 0 && (
+        <>
+          <Fact
+            icon="time-outline"
+            tone="warning"
+            text={`${queue.length === 1 ? '1 tap is' : `${queue.length} taps are`} waiting for signal. Keep going: they are saved on this phone and go out by themselves when the signal is back.`}
+          />
+          <Button title="Send now" size="sm" variant="secondary" icon="cloud-upload-outline" onPress={() => void sendWaiting()} />
+        </>
+      )}
       {notice && <Fact icon="alert-circle-outline" tone={notice.tone} text={notice.text} />}
 
       {groups.toArrive.length > 0 && <GroupLabel text={`Still to arrive · ${groups.toArrive.length}`} />}
