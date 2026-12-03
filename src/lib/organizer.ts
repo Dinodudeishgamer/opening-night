@@ -173,3 +173,17 @@ export function requestId(random: () => number = Math.random): string {
   const hex = (n: number) => Array.from({ length: n }, () => Math.floor(random() * 16).toString(16)).join('');
   return `${hex(8)}-${hex(4)}-4${hex(3)}-${(8 + Math.floor(random() * 4)).toString(16)}${hex(3)}-${hex(12)}`;
 }
+
+/**
+ * The check-in list in three groups: who is still to arrive (in the order
+ * given), who said they are not coming (they may still turn up), and who is
+ * already in. Someone moves to the last group the moment they are tapped in.
+ */
+export function doorGroups<T>(items: T[], state: (item: T) => { checkedIn: boolean; declined: boolean }): { toArrive: T[]; declined: T[]; checkedIn: T[] } {
+  const groups = { toArrive: [] as T[], declined: [] as T[], checkedIn: [] as T[] };
+  for (const item of items) {
+    const now = state(item);
+    (now.checkedIn ? groups.checkedIn : now.declined ? groups.declined : groups.toArrive).push(item);
+  }
+  return groups;
+}

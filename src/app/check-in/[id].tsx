@@ -37,7 +37,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { messageOf, owner } from '@/lib/api';
 import { showAlert } from '@/lib/dialogs';
 import { CONFIRMATION_LABEL, memberName, money, parseScore, timeOnly } from '@/lib/format';
-import { type DoorPatch, type DoorState, doorState, doorTodos, requestId, settleDoor } from '@/lib/organizer';
+import { type DoorPatch, type DoorState, doorGroups, doorState, doorTodos, requestId, settleDoor } from '@/lib/organizer';
 import { tidySeat } from '@/lib/seats';
 import { useSession } from '@/lib/session';
 
@@ -137,8 +137,53 @@ export default function CheckInScreen() {
   const rank = (person: Person) =>
     person.participant.confirmation_status === 'attending' ? 0 : person.participant.rsvp_status === 'cant_go' || person.participant.confirmation_status === 'not_attending' ? 2 : 1;
   const list = [...people].sort((a, b) => rank(a) - rank(b));
+  const groups = doorGroups(list, (person) => ({ checkedIn: shown(person).checkedIn, declined: rank(person) === 2 }));
   const checkedIn = people.filter((person) => shown(person).checkedIn).length;
   const onList = new Set(people.filter((person) => person.member).map((person) => person.member!.id));
+
+  const row = (person: Person) => {
+    const p = person.participant;
+    const now = shown(person);
+    const todos = todosOf(person);
+    const waiting = working[p.id] === true;
+    return (
+      <Pressable
+        key={p.id}
+        onPress={() => tap(person)}
+        disabled={waiting || !event.selected_showtime_id}
+        accessibilityRole="button"
+        accessibilityLabel={now.checkedIn ? `${person.name}, checked in` : `Check in ${person.name}`}>
+        <Card style={[styles.row, now.checkedIn && { borderColor: theme.success }]}>
+          {person.guest ? <GuestAvatar name={person.name} size={44} /> : <MemberAvatar member={person.member} size={44} />}
+          <View style={styles.text}>
+            <ThemedText style={styles.name}>{person.name}</ThemedText>
+            {person.note && <ThemedText type="small" themeColor="textSecondary">{person.note}</ThemedText>}
+            <View style={styles.badges}>
+              <StatusBadge
+                label={p.confirmation_status ? CONFIRMATION_LABEL[p.confirmation_status] : p.rsvp_status === 'cant_go' ? "Can't Go" : 'No answer'}
+                tone={p.confirmation_status === 'attending' ? 'success' : 'muted'}
+              />
+              {predicted !== null && (
+                <StatusBadge label={now.predicted ? 'Predicted' : 'No prediction'} tone={now.predicted ? 'success' : ended ? 'muted' : 'warning'} />
+              )}
+              {person.charge && (
+                <StatusBadge label={now.paid ? 'Paid' : `Owes ${money(person.charge.amount_cents)}`} tone={now.paid ? 'success' : 'danger'} />
+              )}
+            </View>
+          </View>
+          {waiting ? (
+            <ActivityIndicator style={styles.state} color={theme.textSecondary} />
+          ) : (
+            <Ionicons
+              name={now.checkedIn ? (todos.any ? 'checkmark-circle-outline' : 'checkmark-circle') : todos.any ? 'create-outline' : 'ellipse-outline'}
+              size={34}
+              color={now.checkedIn ? theme.success : todos.any ? theme.warning : theme.textSecondary}
+            />
+          )}
+        </Card>
+      </Pressable>
+    );
+  };
 
   /** Shows the change on the row at once, sends it, and puts the row back if it fails. */
   function send(person: Person, patch: DoorPatch, call: () => Promise<string | null>) {
@@ -204,49 +249,12 @@ export default function CheckInScreen() {
       </View>
       {!event.selected_showtime_id && <Fact icon="alert-circle-outline" tone="warning" text="Select a showtime before checking anyone in." />}
 
-      {list.map((person) => {
-        const p = person.participant;
-        const now = shown(person);
-        const todos = todosOf(person);
-        const waiting = working[p.id] === true;
-        return (
-          <Pressable
-            key={p.id}
-            onPress={() => tap(person)}
-            disabled={waiting || !event.selected_showtime_id}
-            accessibilityRole="button"
-            accessibilityLabel={now.checkedIn ? `${person.name}, checked in` : `Check in ${person.name}`}>
-            <Card style={[styles.row, now.checkedIn && { borderColor: theme.success }]}>
-              {person.guest ? <GuestAvatar name={person.name} size={44} /> : <MemberAvatar member={person.member} size={44} />}
-              <View style={styles.text}>
-                <ThemedText style={styles.name}>{person.name}</ThemedText>
-                {person.note && <ThemedText type="small" themeColor="textSecondary">{person.note}</ThemedText>}
-                <View style={styles.badges}>
-                  <StatusBadge
-                    label={p.confirmation_status ? CONFIRMATION_LABEL[p.confirmation_status] : p.rsvp_status === 'cant_go' ? "Can't Go" : 'No answer'}
-                    tone={p.confirmation_status === 'attending' ? 'success' : 'muted'}
-                  />
-                  {predicted !== null && (
-                    <StatusBadge label={now.predicted ? 'Predicted' : 'No prediction'} tone={now.predicted ? 'success' : ended ? 'muted' : 'warning'} />
-                  )}
-                  {person.charge && (
-                    <StatusBadge label={now.paid ? 'Paid' : `Owes ${money(person.charge.amount_cents)}`} tone={now.paid ? 'success' : 'danger'} />
-                  )}
-                </View>
-              </View>
-              {waiting ? (
-                <ActivityIndicator style={styles.state} color={theme.textSecondary} />
-              ) : (
-                <Ionicons
-                  name={now.checkedIn ? (todos.any ? 'checkmark-circle-outline' : 'checkmark-circle') : todos.any ? 'create-outline' : 'ellipse-outline'}
-                  size={34}
-                  color={now.checkedIn ? theme.success : todos.any ? theme.warning : theme.textSecondary}
-                />
-              )}
-            </Card>
-          </Pressable>
-        );
-      })}
+      {groups.toArrive.length > 0 && <GroupLabel text={`Still to arrive · ${groups.toArrive.length}`} />}
+      {groups.toArrive.map(row)}
+      {groups.declined.length > 0 && <GroupLabel text={`Said they're not coming · ${groups.declined.length}`} />}
+      {groups.declined.map(row)}
+      {groups.checkedIn.length > 0 && <GroupLabel text={`Checked in · ${groups.checkedIn.length}`} />}
+      {groups.checkedIn.map(row)}
 
       {event.selected_showtime_id && <Button title="Add a walk-in" icon="person-add-outline" variant="secondary" onPress={() => setWalkIn(true)} />}
 
@@ -272,6 +280,14 @@ export default function CheckInScreen() {
         onDone={refresh}
       />
     </RefreshScreen>
+  );
+}
+
+function GroupLabel({ text }: { text: string }) {
+  return (
+    <ThemedText type="smallBold" themeColor="textSecondary" style={styles.group}>
+      {text}
+    </ThemedText>
   );
 }
 
@@ -437,4 +453,5 @@ const styles = StyleSheet.create({
   name: { fontFamily: Font.bold, fontSize: 17, lineHeight: 22 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one + 2, marginTop: 2 },
   state: { width: 34, height: 34 },
+  group: { textTransform: 'uppercase', letterSpacing: 1, marginTop: Spacing.two },
 });

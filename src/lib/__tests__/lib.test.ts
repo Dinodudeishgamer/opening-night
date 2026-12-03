@@ -8,7 +8,7 @@ import { ARRIVE_EARLY_MINUTES, arriveBy, DATE_LOCALE, dayTime, firstEmoji, isInv
 import { bySeat, isShowday, tidySeat } from '../seats.ts';
 import { byYear, happensAt, soonestFirst } from '../order.ts';
 import { inboxShows, inboxTarget } from '../inbox.ts';
-import { audienceMembers, doorState, doorTodos, nightBadge, nightLine, requestId, settleDoor } from '../organizer.ts';
+import { audienceMembers, doorGroups, doorState, doorTodos, nightBadge, nightLine, requestId, settleDoor } from '../organizer.ts';
 import { ANDROID_INSTALL_LINK, appleCashLink, letterboxdLink, calendarEnd, calendarLocation, calendarNotes, INSTALL_LINK, inviteMessage, mapsLink, trailerLink, venmoLinks } from '../links.ts';
 import { confirmationOpen, isPast, ownerNextStep, ratingOpen, rsvpOpen, stageOf } from '../stage.ts';
 import { forgetSettings, readSavedSettings, SETTINGS_KEY, settingsWithFallback } from '../settings-cache.ts';
@@ -475,4 +475,18 @@ test('settings are kept on the phone and stand in when a load fails', async () =
   await settingsWithFallback(store, async () => settings);
   await forgetSettings(store);
   await assert.rejects(settingsWithFallback(store, offline), /Network/);
+});
+
+test('the check-in list groups who is still to arrive, who said no, and who is in', () => {
+  const people = [
+    { name: 'Ann', checkedIn: false, declined: false },
+    { name: 'Bo', checkedIn: true, declined: false },
+    { name: 'Cy', checkedIn: false, declined: true },
+    { name: 'Di', checkedIn: true, declined: true }, // said no, came anyway: in
+    { name: 'Ed', checkedIn: false, declined: false },
+  ];
+  const groups = doorGroups(people, (p) => p);
+  assert.deepEqual(groups.toArrive.map((p) => p.name), ['Ann', 'Ed']);
+  assert.deepEqual(groups.declined.map((p) => p.name), ['Cy']);
+  assert.deepEqual(groups.checkedIn.map((p) => p.name), ['Bo', 'Di']);
 });
