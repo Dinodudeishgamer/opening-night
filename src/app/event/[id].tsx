@@ -13,6 +13,7 @@ import { ShowdaySection } from '@/components/event/showday';
 import { BackHeader } from '@/components/ui/back-header';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
+import { SavedCopyNote } from '@/components/ui/kit';
 import { RefreshScreen } from '@/components/ui/refresh-screen';
 import { useSession } from '@/lib/session';
 
@@ -20,7 +21,7 @@ export default function EventScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { me, isOwner, memberById } = useSession();
-  const { bundle, settings, state, refresh } = useEventBundle(id);
+  const { bundle, settings, state, savedAt, refresh } = useEventBundle(id);
 
   const ctx = useMemo<EventCtx | null>(() => {
     if (!bundle || !me) return null;
@@ -51,6 +52,7 @@ export default function EventScreen() {
     // No top inset: the hero's still runs up under the status bar and carries the back button.
     <RefreshScreen onRefresh={refresh} edges={['bottom', 'left', 'right']}>
       <Hero ctx={ctx} />
+      <SavedCopyNote savedAt={savedAt} />
       {isOwner && <Button title="Manage this night" icon="construct-outline" size="sm" variant="secondary" onPress={() => router.push(`/organizer/${id}` as Href)} />}
       <ShowdaySection ctx={ctx} />
       <RatingSection ctx={ctx} />

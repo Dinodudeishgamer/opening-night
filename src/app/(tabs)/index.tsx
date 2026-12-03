@@ -2,6 +2,7 @@
 // yet. A night leaves this screen the moment Dino ends it and goes to Past;
 // if it still needs a rating, that stays up here under "Needs you".
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { type Href, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
@@ -12,10 +13,12 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
+import { SavedCopyNote } from '@/components/ui/kit';
 import { SectionHeader } from '@/components/ui/section';
 import { Font, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { getPendingActions, listEvents, listParticipants, listSelectedShowtimes, listShowtimeOptions } from '@/lib/api';
+import { loadOrSaved } from '@/lib/offline-cache';
 import { happensAt, soonestFirst } from '@/lib/order';
 import { useSession } from '@/lib/session';
 import type { EventRow, Participant, PendingAction, Showtime } from '@/lib/types';
@@ -45,15 +48,22 @@ export default function ComingSoonScreen() {
   const [crowds, setCrowds] = useState<Record<string, Participant[]>>({});
   const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Set when the list is the phone's saved copy (no signal), to when it was saved.
+  const [savedAt, setSavedAt] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [all, pending] = await Promise.all([listEvents(), getPendingActions()]);
-      const open = all.filter((event) => !event.ended_at);
-      const [picked, offered] = await Promise.all([
-        listSelectedShowtimes(all),
-        listShowtimeOptions(open.filter((event) => !event.selected_showtime_id).map((event) => event.id)),
-      ]);
+      const copy = await loadOrSaved(AsyncStorage, 'home', async () => {
+        const [all, pending] = await Promise.all([listEvents(), getPendingActions()]);
+        const open = all.filter((event) => !event.ended_at);
+        const [picked, offered] = await Promise.all([
+          listSelectedShowtimes(all),
+          listShowtimeOptions(open.filter((event) => !event.selected_showtime_id).map((event) => event.id)),
+        ]);
+        return { all, pending, picked, offered };
+      });
+      const { all, pending, picked, offered } = copy.value;
+      setSavedAt(copy.savedAt);
       setShowtimes(picked);
       setOptions(offered);
       setEvents(all);
@@ -120,6 +130,7 @@ export default function ComingSoonScreen() {
             </Pressable>
           </View>
 
+          <SavedCopyNote savedAt={savedAt} />
           <NeedsYou needs={needs} events={byId} />
 
           {events === null ? (

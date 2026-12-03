@@ -18,14 +18,23 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 
 import { completeInviteClaim, listMembers, whoami } from '@/lib/api';
 import { registerThisDevice, unregisterThisDevice } from '@/lib/push';
+import { forgetSaved, readCopy, saveCopy } from '@/lib/offline-cache';
 import { forgetSettings } from '@/lib/settings-cache';
 import { supabase } from '@/lib/supabase';
 import type { Me, Member } from '@/lib/types';
 
 type Status = 'loading' | 'signedOut' | 'noMember' | 'member';
+
+/** Who a login is, saved on the phone for opening the app with no signal. */
+interface SavedWho {
+  userId: string;
+  me: Me;
+  members: Member[];
+}
 
 interface SessionValue {
   status: Status;
@@ -45,6 +54,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>('loading');
   const [me, setMe] = useState<Me | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
+  // True while the app runs on the saved copy of who this is (no signal at launch).
+  const [offline, setOffline] = useState(false);
   // Guards against an older resolve finishing after a newer one.
   const generation = useRef(0);
 
@@ -54,6 +65,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setMe(null);
       setMembers([]);
       setStatus('signedOut');
+      setOffline(false);
+      // Signed out however it happened: nothing saved for the last login stays.
+      void forgetSaved(AsyncStorage);
+      void forgetSettings(AsyncStorage);
       return;
     }
     try {
@@ -68,16 +83,48 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setStatus('noMember');
         return;
       }
-      setMe({ member_id: who.member_id, first_name: who.first_name, last_initial: who.last_initial, role: who.role });
+      const meNow: Me = { member_id: who.member_id, first_name: who.first_name, last_initial: who.last_initial, role: who.role };
+      setMe(meNow);
       setStatus('member');
-      setMembers(await listMembers());
+      const list = await listMembers();
+      setMembers(list);
+      setOffline(false);
+      // Who this login is, kept for opening the app with no signal.
+      void saveCopy<SavedWho>(AsyncStorage, 'who', { userId: session.user.id, me: meNow, members: list });
       void registerThisDevice();
     } catch {
-      // Offline at launch, or the server is unreachable: keep whoever we
-      // already knew about rather than throwing a signed-in member out.
-      if (mine === generation.current) setStatus((current) => (current === 'loading' ? 'noMember' : current));
+      // Offline at launch, or the server is unreachable. A signed-in member
+      // is never thrown out for that: the last copy of who they are (saved on
+      // this phone, for this login) lets the app open on its saved copies,
+      // and it tries again shortly.
+      if (mine !== generation.current) return;
+      const saved = await readCopy<SavedWho>(AsyncStorage, 'who');
+      if (mine !== generation.current) return;
+      if (saved && saved.value.userId === session.user.id) {
+        setMe((current) => current ?? saved.value.me);
+        setMembers((current) => (current.length > 0 ? current : saved.value.members));
+        setStatus('member');
+        setOffline(true);
+      } else {
+        setStatus((current) => (current === 'loading' ? 'noMember' : current));
+      }
     }
   }, []);
+
+  // While running on the saved copy, try again every 20 seconds and whenever
+  // the app comes back to the front, until the server answers.
+  useEffect(() => {
+    if (!offline) return;
+    const retry = () => void supabase.auth.getSession().then(({ data }) => resolve(data.session));
+    const timer = setInterval(retry, 20_000);
+    const listener = AppState.addEventListener('change', (next) => {
+      if (next === 'active') retry();
+    });
+    return () => {
+      clearInterval(timer);
+      listener.remove();
+    };
+  }, [offline, resolve]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => resolve(data.session));
@@ -98,6 +145,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     await unregisterThisDevice();
     await forgetSettings(AsyncStorage);
+    await forgetSaved(AsyncStorage);
     await supabase.auth.signOut();
   }, []);
 

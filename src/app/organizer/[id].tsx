@@ -11,6 +11,7 @@ import { ThemedText } from '@/components/themed-text';
 import { BackHeader } from '@/components/ui/back-header';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
+import { SavedCopyNote } from '@/components/ui/kit';
 import { Poster } from '@/components/ui/poster';
 import { RefreshScreen } from '@/components/ui/refresh-screen';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -23,7 +24,7 @@ export default function OrganizerNightScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { me, isOwner, memberById } = useSession();
-  const { bundle, settings, state, refresh } = useEventBundle(id);
+  const { bundle, settings, state, savedAt, refresh } = useEventBundle(id);
 
   const ctx = useMemo<EventCtx | null>(() => {
     if (!bundle || !me) return null;
@@ -56,6 +57,7 @@ export default function OrganizerNightScreen() {
   return (
     <RefreshScreen onRefresh={refresh} edges={['top', 'bottom', 'left', 'right']}>
       <BackHeader title="Organizer" />
+      <SavedCopyNote savedAt={savedAt} />
       <View style={styles.hero}>
         <Poster path={event.poster_path ?? event.movie.poster_path} width={64} />
         <View style={styles.heroText}>

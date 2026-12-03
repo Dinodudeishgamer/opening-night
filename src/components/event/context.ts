@@ -1,10 +1,12 @@
 // What every section of the event page works from: the loaded event, who is
 // looking at it, and the people on it resolved to names.
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 
 import { getSettings, loadEvent } from '@/lib/api';
 import { memberName } from '@/lib/format';
+import { loadOrSaved } from '@/lib/offline-cache';
 import type { AppSettings, Charge, EventBundle, Guest, Me, Member, Participant } from '@/lib/types';
 
 export interface Person {
@@ -78,13 +80,20 @@ export function useEventBundle(eventId: string, { withSettings = true }: { withS
   const [bundle, setBundle] = useState<EventBundle | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'failed'>('loading');
+  // Set when what is shown is the phone's saved copy (no signal), to when it was saved.
+  const [savedAt, setSavedAt] = useState<string | null>(null);
   const latest = useRef(0);
 
   const refresh = useCallback(async () => {
     const mine = ++latest.current;
     try {
-      const [loaded, saved] = await Promise.all([loadEvent(eventId), withSettings ? getSettings().catch(() => null) : Promise.resolve(null)]);
+      const [copy, saved] = await Promise.all([
+        loadOrSaved(AsyncStorage, `event:${eventId}`, () => loadEvent(eventId)),
+        withSettings ? getSettings().catch(() => null) : Promise.resolve(null),
+      ]);
       if (mine !== latest.current) return;
+      const loaded = copy.value;
+      setSavedAt(copy.savedAt);
       if (withSettings) setSettings(saved);
       if (!loaded) {
         setBundle(null);
@@ -105,5 +114,5 @@ export function useEventBundle(eventId: string, { withSettings = true }: { withS
     }, [refresh]),
   );
 
-  return { bundle, settings, state, refresh };
+  return { bundle, settings, state, savedAt, refresh };
 }

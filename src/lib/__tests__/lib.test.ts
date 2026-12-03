@@ -13,6 +13,7 @@ import { ANDROID_INSTALL_LINK, appleCashLink, letterboxdLink, calendarEnd, calen
 import { confirmationOpen, isPast, ownerNextStep, predictionOpen, ratingOpen, rsvpOpen, stageOf } from '../stage.ts';
 import { forgetSettings, readSavedSettings, SETTINGS_KEY, settingsWithFallback } from '../settings-cache.ts';
 import { runBatch } from '../batch.ts';
+import { forgetSaved, loadOrSaved, readCopy, SAVED_PREFIX } from '../offline-cache.ts';
 import { eventStats, memberTotals, summarize, tiedNames, verdict } from '../stats.ts';
 
 const NOW = new Date('2026-10-05T12:00:00Z');
@@ -547,4 +548,29 @@ test('a charge is paid, said to be sent, or owed', () => {
   assert.equal(chargeState({ status: 'unpaid' }), 'unpaid'); // older loads have no claim column
   const id = '6f1b8a42-6a5e-4e8f-9a51-3b7f0f0b9c11';
   assert.equal(inboxTarget({ event_id: id, title: 'Alice says they paid', body: null, kind: 'payment_claimed' }), `/organizer/${id}`);
+});
+
+test('loads are saved, and the saved copy stands in (marked as saved) when there is no signal', async () => {
+  const data = new Map<string, string>();
+  const store = {
+    getItem: async (key: string) => data.get(key) ?? null,
+    setItem: async (key: string, value: string) => void data.set(key, value),
+    getAllKeys: async () => [...data.keys()],
+    multiRemove: async (keys: string[]) => keys.forEach((key) => data.delete(key)),
+  };
+  const offline = async (): Promise<string[]> => {
+    throw new Error('Network request failed');
+  };
+  await assert.rejects(loadOrSaved(store, 'event:e1', offline), /Network/);
+
+  assert.deepEqual(await loadOrSaved(store, 'event:e1', async () => ['fresh'], NOW), { value: ['fresh'], savedAt: null });
+  assert.deepEqual(await loadOrSaved(store, 'event:e1', offline), { value: ['fresh'], savedAt: NOW.toISOString() });
+  assert.equal(await readCopy(store, 'event:e2'), null);
+
+  // Only saved copies are forgotten on sign-out; other keys stay.
+  data.set('opening-night:intro-seen', '1');
+  data.set(SAVED_PREFIX + 'broken', '{nope');
+  assert.equal(await readCopy(store, 'broken'), null);
+  await forgetSaved(store);
+  assert.deepEqual([...data.keys()], ['opening-night:intro-seen']);
 });

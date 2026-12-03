@@ -28,7 +28,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Chip } from '@/components/ui/chip';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Choices, Fact, ScoreField, Sheet, useAction } from '@/components/ui/kit';
+import { Choices, Fact, SavedCopyNote, ScoreField, Sheet, useAction } from '@/components/ui/kit';
 import { RefreshScreen } from '@/components/ui/refresh-screen';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { TextField } from '@/components/ui/text-field';
@@ -49,7 +49,7 @@ export default function CheckInScreen() {
   const { id, walkin } = useLocalSearchParams<{ id: string; walkin?: string }>();
   const { me, isOwner, members, memberById } = useSession();
   // Reloaded after every tap, so it leaves out the settings and their QR picture.
-  const { bundle, state, refresh } = useEventBundle(id, { withSettings: false });
+  const { bundle, state, savedAt, refresh } = useEventBundle(id, { withSettings: false });
   const [open, setOpen] = useState<Person | null>(null);
   // Opened from the Organizer's "Add a walk-in", the sheet is already up.
   const [walkIn, setWalkIn] = useState(walkin === '1');
@@ -251,6 +251,7 @@ export default function CheckInScreen() {
           {checkedIn} checked in · {people.filter((person) => person.participant.confirmation_status === 'attending').length} confirmed
         </ThemedText>
       </View>
+      <SavedCopyNote savedAt={savedAt} />
       {notice && <Fact icon="alert-circle-outline" tone={notice.tone} text={notice.text} />}
 
       {groups.toArrive.length > 0 && <GroupLabel text={`Still to arrive · ${groups.toArrive.length}`} />}

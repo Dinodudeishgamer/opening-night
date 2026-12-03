@@ -14,7 +14,7 @@ import { Font, Radius, Spacing, type Tone, TONE_COLOR } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme';
 import { messageOf } from '@/lib/api';
 import { showAlert } from '@/lib/dialogs';
-import { parseScore } from '@/lib/format';
+import { dayTime, parseScore } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 
 /**
@@ -188,6 +188,12 @@ export function ScoreField({
       hint="0.00 to 5.00"
     />
   );
+}
+
+/** Shown over anything loaded from the phone's saved copy because there was no signal. */
+export function SavedCopyNote({ savedAt }: { savedAt: string | null }) {
+  if (!savedAt) return null;
+  return <Fact icon="cloud-offline-outline" tone="warning" text={`No signal. Showing what was saved ${dayTime(savedAt)}. Pull down to try again.`} />;
 }
 
 /** A short line that states a fact with a tone: a deadline, a lock, a result. */
