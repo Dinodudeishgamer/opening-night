@@ -83,7 +83,7 @@ export function useEventBundle(eventId: string, { withSettings = true }: { withS
   const refresh = useCallback(async () => {
     const mine = ++latest.current;
     try {
-      const [loaded, saved] = await Promise.all([loadEvent(eventId), withSettings ? getSettings() : Promise.resolve(null)]);
+      const [loaded, saved] = await Promise.all([loadEvent(eventId), withSettings ? getSettings().catch(() => null) : Promise.resolve(null)]);
       if (mine !== latest.current) return;
       if (withSettings) setSettings(saved);
       if (!loaded) {

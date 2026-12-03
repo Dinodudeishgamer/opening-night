@@ -3,6 +3,9 @@
 // Reads are plain selects: RLS decides which rows come back. Every write is
 // an RPC or an Edge Function; the app holds no table write privilege at all,
 // so there is nothing here that could bypass a rule by accident.
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import { readSavedSettings, settingsWithFallback } from '@/lib/settings-cache';
 import { supabase, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '@/lib/supabase';
 import type {
   AppSettings, Charge, EventBundle, EventPhoto, EventRow, Guest, InboxItem, Me, Member, Participant, PendingAction,
@@ -266,11 +269,20 @@ export async function listTheaters(): Promise<Theater[]> {
   return rows<Theater>(await supabase.from('theaters').select('id, name, address, time_zone').order('name'));
 }
 
+/**
+ * The club settings. Each load is saved on the phone, and when a load fails
+ * (no signal at the theater) the saved copy is returned instead.
+ */
 export async function getSettings(): Promise<AppSettings | null> {
-  const result = await supabase.from('app_settings').select('venmo_username, apple_cash_recipient, payment_note, rewards_label, rewards_qr').maybeSingle();
-  if (result.error) throw toApiError(result.error);
-  return result.data as AppSettings | null;
+  return settingsWithFallback(AsyncStorage, async () => {
+    const result = await supabase.from('app_settings').select('venmo_username, apple_cash_recipient, payment_note, rewards_label, rewards_qr').maybeSingle();
+    if (result.error) throw toApiError(result.error);
+    return result.data as AppSettings | null;
+  });
 }
+
+/** The settings saved on the phone from the last load, without asking the server. */
+export const getSavedSettings = () => readSavedSettings(AsyncStorage);
 
 export const getPendingActions = () => rpc<PendingAction[]>('get_pending_actions');
 

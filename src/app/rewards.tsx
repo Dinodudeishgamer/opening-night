@@ -3,6 +3,8 @@
 // and bright on a dark card, ready to hold up to the scanner.
 //
 // The picture lives in app_settings (members only), not in the app itself.
+// The last copy loaded is kept on the phone and shown at once, so it still
+// works at the concession stand with no signal.
 import { Image } from 'expo-image';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
@@ -12,7 +14,7 @@ import { BackHeader } from '@/components/ui/back-header';
 import { EmptyState } from '@/components/ui/empty-state';
 import { RefreshScreen } from '@/components/ui/refresh-screen';
 import { Font, Radius, Spacing } from '@/constants/theme';
-import { getSettings } from '@/lib/api';
+import { getSavedSettings, getSettings } from '@/lib/api';
 import type { AppSettings } from '@/lib/types';
 
 const GOLD = '#F2B84B';
@@ -28,12 +30,18 @@ const SHOWN = 25;
 export default function RewardsScreen() {
   const { width } = useWindowDimensions();
   const [settings, setSettings] = useState<AppSettings | null | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
 
   const load = useCallback(async () => {
+    // The saved copy first, so the code is up before the network answers.
+    const saved = await getSavedSettings();
+    if (saved) setSettings((current) => current ?? saved);
     try {
       setSettings(await getSettings());
+      setFailed(false);
     } catch {
-      setSettings((current) => current ?? null);
+      // Nothing saved and nothing loaded: say so, rather than "no card".
+      if (!saved) setFailed(true);
     }
   }, []);
 
@@ -51,7 +59,9 @@ export default function RewardsScreen() {
   return (
     <RefreshScreen onRefresh={load} edges={['top', 'bottom', 'left', 'right']}>
       <BackHeader title="Rewards" />
-      {settings === undefined ? null : !settings?.rewards_qr ? (
+      {settings === undefined && failed ? (
+        <EmptyState icon="📶" title="Could not load the rewards card" subtitle="No signal right now. Pull down to try again. Once it has loaded, it works without signal." />
+      ) : settings === undefined ? null : !settings?.rewards_qr ? (
         <EmptyState icon="🎟️" title="No rewards card yet" subtitle="Dino has not added his Cinemark QR code to the app yet." />
       ) : (
         <View style={styles.card}>

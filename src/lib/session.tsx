@@ -15,11 +15,13 @@
 // Signing in with an invite ends by linking the two (complete_invite_claim).
 // That happens here, once, whenever a fresh session turns out to have an
 // invite waiting, so the screens never have to think about it.
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { completeInviteClaim, listMembers, whoami } from '@/lib/api';
 import { registerThisDevice, unregisterThisDevice } from '@/lib/push';
+import { forgetSettings } from '@/lib/settings-cache';
 import { supabase } from '@/lib/supabase';
 import type { Me, Member } from '@/lib/types';
 
@@ -95,6 +97,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     await unregisterThisDevice();
+    await forgetSettings(AsyncStorage);
     await supabase.auth.signOut();
   }, []);
 

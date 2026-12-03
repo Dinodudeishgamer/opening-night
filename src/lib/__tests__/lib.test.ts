@@ -11,6 +11,7 @@ import { inboxShows, inboxTarget } from '../inbox.ts';
 import { audienceMembers, doorState, doorTodos, nightBadge, nightLine, requestId, settleDoor } from '../organizer.ts';
 import { ANDROID_INSTALL_LINK, appleCashLink, letterboxdLink, calendarEnd, calendarLocation, calendarNotes, INSTALL_LINK, inviteMessage, mapsLink, trailerLink, venmoLinks } from '../links.ts';
 import { confirmationOpen, isPast, ownerNextStep, ratingOpen, rsvpOpen, stageOf } from '../stage.ts';
+import { forgetSettings, readSavedSettings, SETTINGS_KEY, settingsWithFallback } from '../settings-cache.ts';
 import { eventStats, memberTotals, summarize, tiedNames, verdict } from '../stats.ts';
 
 const NOW = new Date('2026-10-05T12:00:00Z');
@@ -446,4 +447,32 @@ test('request ids look like UUIDs and differ', () => {
   assert.equal(ids.size, 50);
   for (const id of ids) assert.match(id, shape);
   assert.match(requestId(() => 0.9999), shape);
+});
+
+test('settings are kept on the phone and stand in when a load fails', async () => {
+  const data = new Map<string, string>();
+  const store = {
+    getItem: async (key: string) => data.get(key) ?? null,
+    setItem: async (key: string, value: string) => void data.set(key, value),
+    removeItem: async (key: string) => void data.delete(key),
+  };
+  const settings = { venmo_username: 'dino-w', apple_cash_recipient: null, payment_note: null, rewards_label: 'Platinum', rewards_qr: 'data:image/png;base64,AAAA' } as any;
+  const offline = async () => {
+    throw new Error('Network request failed');
+  };
+
+  // Nothing saved yet: the failure is passed on, so the screen can say so.
+  await assert.rejects(settingsWithFallback(store, offline), /Network/);
+  assert.equal(await readSavedSettings(store), null);
+
+  assert.deepEqual(await settingsWithFallback(store, async () => settings), settings);
+  assert.deepEqual(await settingsWithFallback(store, offline), settings);
+  assert.deepEqual(await readSavedSettings(store), settings);
+
+  // A broken saved copy is treated as none; signing out forgets it.
+  data.set(SETTINGS_KEY, '{nope');
+  assert.equal(await readSavedSettings(store), null);
+  await settingsWithFallback(store, async () => settings);
+  await forgetSettings(store);
+  await assert.rejects(settingsWithFallback(store, offline), /Network/);
 });
