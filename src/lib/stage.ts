@@ -80,3 +80,14 @@ export function ownerNextStep(
       return facts.unpaid > 0 ? `${facts.unpaid} still unpaid.` : null;
   }
 }
+
+/**
+ * Whether a prediction can still be made: until the movie starts. Dino
+ * enters late arrivals' at check-in, so for him it stays open until the night
+ * ends. The server holds the same rule.
+ */
+export function predictionOpen(event: Pick<EventRow, 'ended_at'>, startsAt: string | null | undefined, isOwner: boolean, now: Date = new Date()): boolean {
+  if (event.ended_at) return false;
+  if (isOwner || !startsAt) return true;
+  return now.getTime() < new Date(startsAt).getTime();
+}

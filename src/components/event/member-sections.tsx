@@ -26,7 +26,7 @@ import { confirmAction } from '@/lib/dialogs';
 import { CONFIRMATION_LABEL, dayTime, formatLabel, money, RSVP_LABEL, score, timeUntil } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { appleCashLink, venmoLinks } from '@/lib/links';
-import { confirmationOpen, ratingOpen, rsvpOpen } from '@/lib/stage';
+import { confirmationOpen, predictionOpen, ratingOpen, rsvpOpen } from '@/lib/stage';
 import type { ConfirmationStatus, RsvpStatus, Showtime } from '@/lib/types';
 
 const coming = (person: Person) => person.participant.rsvp_status === 'going' || person.participant.rsvp_status === 'maybe';
@@ -394,9 +394,12 @@ export function PredictionSection({ ctx }: { ctx: EventCtx }) {
   if (!event.selected_showtime_id || predictors.length === 0) return null;
   // After the night, predictions are shown with the results instead.
   if (event.ended_at) return null;
+  const startsAt = ctx.bundle.showtimes.find((showtime) => showtime.id === event.selected_showtime_id)?.starts_at;
+  // A guess before the lights go down: closed once the movie starts (Dino can still enter one at check-in).
+  const open = predictionOpen(event, startsAt, ctx.isOwner);
 
   return (
-    <Card elevated={predictors.some((person) => person.prediction === undefined)}>
+    <Card elevated={open && predictors.some((person) => person.prediction === undefined)}>
       <CardTitle kicker="Prediction" title="How good will it be?" icon="sparkles-outline" />
       {predictors.map((person) => {
         const id = person.participant.id;
@@ -411,6 +414,9 @@ export function PredictionSection({ ctx }: { ctx: EventCtx }) {
               right={<ThemedText style={styles.score}>{score(person.prediction)}</ThemedText>}
             />
           );
+        }
+        if (!open) {
+          return <Row key={id} title={`${who} prediction`} subtitle="Closed when the movie started." right={<ThemedText themeColor="textSecondary">—</ThemedText>} />;
         }
         return (
           <View key={id} style={styles.block}>
@@ -435,7 +441,10 @@ export function PredictionSection({ ctx }: { ctx: EventCtx }) {
           </View>
         );
       })}
-      <Fact icon="eye-off-outline" text="Your guess before the lights go down. You see everyone else's only after you lock in your own." />
+      <Fact
+        icon="eye-off-outline"
+        text={`Your guess before the lights go down${startsAt && !ctx.isOwner && open ? `: it locks when the movie starts, ${dayTime(startsAt)}` : ''}. You see everyone else's only after you lock in your own.`}
+      />
     </Card>
   );
 }

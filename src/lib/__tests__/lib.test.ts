@@ -10,7 +10,7 @@ import { byYear, happensAt, soonestFirst } from '../order.ts';
 import { inboxShows, inboxTarget } from '../inbox.ts';
 import { audienceMembers, checkInNotice, doorGroups, endNightWarning, doorState, doorTodos, nightBadge, nightLine, requestId, settleDoor } from '../organizer.ts';
 import { ANDROID_INSTALL_LINK, appleCashLink, letterboxdLink, calendarEnd, calendarLocation, calendarNotes, INSTALL_LINK, inviteMessage, mapsLink, trailerLink, venmoLinks } from '../links.ts';
-import { confirmationOpen, isPast, ownerNextStep, ratingOpen, rsvpOpen, stageOf } from '../stage.ts';
+import { confirmationOpen, isPast, ownerNextStep, predictionOpen, ratingOpen, rsvpOpen, stageOf } from '../stage.ts';
 import { forgetSettings, readSavedSettings, SETTINGS_KEY, settingsWithFallback } from '../settings-cache.ts';
 import { eventStats, memberTotals, summarize, tiedNames, verdict } from '../stats.ts';
 
@@ -510,4 +510,12 @@ test('the reminder to end the night opens the night\'s tools', () => {
   const id = '6f1b8a42-6a5e-4e8f-9a51-3b7f0f0b9c11';
   assert.equal(inboxTarget({ event_id: id, title: 'Ready to end the night?', body: null, kind: 'end_reminder' }), `/organizer/${id}`);
   assert.equal(inboxTarget({ event_id: id, title: 'How was it?', body: null, kind: 'rating_open' }), `/event/${id}`);
+});
+
+test('predictions close when the movie starts, except for Dino, and when the night ends', () => {
+  const open = { ended_at: null };
+  assert.equal(predictionOpen(open, at(1), false, NOW), true);
+  assert.equal(predictionOpen(open, at(-0.01), false, NOW), false);
+  assert.equal(predictionOpen(open, at(-1), true, NOW), true);
+  assert.equal(predictionOpen({ ended_at: at(-0.5) }, at(-3), true, NOW), false);
 });

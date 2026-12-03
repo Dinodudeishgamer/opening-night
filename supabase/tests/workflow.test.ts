@@ -781,6 +781,46 @@ test('the day-of reminders tell whoever has not predicted to do it before the mo
     assert.doesNotMatch(await body(c.alice.id, 'arrival_reminder'), /Predict/);
   }));
 
+test('predictions lock when the movie starts, except for Dino at the door', () =>
+  inTx(pg, async (t) => {
+    const c = await club(t);
+    const n = await night(t, c);
+    const gina = await t.rpc(c.alice.uid, 'add_guest', { p_event_id: n.event, p_name: 'Gina' });
+    await t.rpc(c.owner.uid, 'select_showtime', { p_event_id: n.event, p_showtime_id: n.early, p_confirmation_deadline: inDays(8) });
+    const s = { ...n, ...(await parts(t, c, n)) };
+    const ginaPart = await participantOf(t, s.event, { guest: gina });
+    for (const [uid, part] of [[c.owner.uid, s.dino], [c.alice.uid, s.alice], [c.alice.uid, ginaPart], [c.bob.uid, s.bob]]) {
+      await t.rpc(uid, 'set_confirmation', { p_participant_id: part, p_status: 'attending' });
+    }
+    await t.rpc(c.owner.uid, 'record_ticket_purchase', { p_event_id: s.event, p_total_cost_cents: 4000 });
+    const todo = async (uid: string) => (await t.rpc(uid, 'get_pending_actions')).filter((a: any) => a.kind === 'predict');
+
+    // Before: on everyone's to-do list, due at the showtime.
+    const before = await todo(c.alice.uid);
+    assert.equal(before.length, 2); // her own and Gina's
+    assert.equal(new Date(before[0].due_at).getTime(), new Date(await t.val('postgres', `select starts_at from public.showtimes where id = $1`, [s.early])).getTime());
+
+    // The movie has started.
+    await t.sql(`update public.showtimes set starts_at = now() - interval '5 minutes' where id = $1`, [s.early]);
+    await t.rpcFails(c.alice.uid, 'submit_prediction', { p_participant_id: s.alice, p_score: 3 }, /closed when the movie started/);
+    await t.rpcFails(c.alice.uid, 'submit_prediction', { p_participant_id: ginaPart, p_score: 3 }, /closed when the movie started/);
+    assert.equal((await todo(c.alice.uid)).length, 0);
+    assert.equal((await todo(c.bob.uid)).length, 0);
+    assert.equal((await todo(c.owner.uid)).length, 1); // Dino's own stays open to him
+
+    // Dino still can: his own, for a late arrival at check-in, for a walk-in, or on someone's behalf.
+    await t.rpc(c.owner.uid, 'submit_prediction', { p_participant_id: s.dino, p_score: 4 });
+    assert.deepEqual(await t.rpc(c.owner.uid, 'door_check_in', { p_participant_id: s.alice, p_prediction: 3.5 }), { prediction: 'saved', charge: 'unpaid', amount_cents: 1000 });
+    await t.rpc(c.owner.uid, 'check_in', { p_participant_id: ginaPart, p_prediction: 2.25 });
+    await t.rpc(c.owner.uid, 'submit_prediction', { p_participant_id: s.bob, p_score: 1 });
+    await t.rpc(c.owner.uid, 'walk_in', { p_event_id: s.event, p_request_id: '31111111-2222-4333-8444-555555555555', p_member_id: c.carol.id, p_prediction: 5 });
+    assert.equal(await t.val('postgres', `select count(*)::int from public.predictions where event_id = $1`, [s.event]), 5);
+
+    // Ratings after the night are untouched by the lock.
+    await t.rpc(c.owner.uid, 'end_event', { p_event_id: s.event });
+    await t.rpc(c.alice.uid, 'submit_rating', { p_event_id: s.event, p_score: 4 });
+  }));
+
 /** confirmed(), tickets bought, Dino and Alice checked in with predictions. */
 async function watched(t: Tx, c: Club): Promise<Night & Parts> {
   const s = await confirmed(t, c);
