@@ -69,8 +69,12 @@ export function buildPeople(bundle: EventBundle, me: Me, memberById: (id: string
   );
 }
 
-/** Loads the event when the page gains focus, and again whenever asked. */
-export function useEventBundle(eventId: string) {
+/**
+ * Loads the event when the page gains focus, and again whenever asked.
+ * `withSettings: false` skips the club settings (payment links and the
+ * rewards QR picture), for pages that reload often and never show them.
+ */
+export function useEventBundle(eventId: string, { withSettings = true }: { withSettings?: boolean } = {}) {
   const [bundle, setBundle] = useState<EventBundle | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'failed'>('loading');
@@ -79,9 +83,9 @@ export function useEventBundle(eventId: string) {
   const refresh = useCallback(async () => {
     const mine = ++latest.current;
     try {
-      const [loaded, saved] = await Promise.all([loadEvent(eventId), getSettings()]);
+      const [loaded, saved] = await Promise.all([loadEvent(eventId), withSettings ? getSettings() : Promise.resolve(null)]);
       if (mine !== latest.current) return;
-      setSettings(saved);
+      if (withSettings) setSettings(saved);
       if (!loaded) {
         setBundle(null);
         setState('missing');
@@ -93,7 +97,7 @@ export function useEventBundle(eventId: string) {
       // Keep showing what we have; only an empty page becomes an error page.
       if (mine === latest.current) setState((current) => (current === 'ready' ? 'ready' : 'failed'));
     }
-  }, [eventId]);
+  }, [eventId, withSettings]);
 
   useFocusEffect(
     useCallback(() => {

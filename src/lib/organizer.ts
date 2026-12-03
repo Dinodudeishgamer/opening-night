@@ -124,3 +124,42 @@ export function doorTodos(person: { predicted: boolean; charge?: { status: 'paid
   const payment = person.charge?.status === 'unpaid';
   return { prediction, payment, any: prediction || payment };
 }
+
+/** What the check-in list shows for one person: in or not, predicted, ticket paid. */
+export interface DoorState {
+  checkedIn: boolean;
+  predicted: boolean;
+  paid: boolean;
+}
+
+/** What a tap at the door has changed, shown at once while the server catches up. */
+export type DoorPatch = Partial<DoorState>;
+
+/** The server's state with the taps it has not caught up with yet on top. */
+export function doorState(server: DoorState, patch: DoorPatch | undefined): DoorState {
+  const out = { ...server };
+  for (const key of Object.keys(patch ?? {}) as (keyof DoorState)[]) {
+    if (patch![key] !== undefined) out[key] = patch![key]!;
+  }
+  return out;
+}
+
+/**
+ * Drops each part of each patch the server now agrees with, so a fresh load
+ * takes over field by field (the roster and the event load separately, so
+ * one may agree before the other). A person the server no longer lists loses
+ * their patch.
+ */
+export function settleDoor(patches: Record<string, DoorPatch>, server: (id: string) => DoorState | undefined): Record<string, DoorPatch> {
+  const left: Record<string, DoorPatch> = {};
+  for (const [id, patch] of Object.entries(patches)) {
+    const now = server(id);
+    if (!now) continue;
+    const rest: DoorPatch = {};
+    for (const key of Object.keys(patch) as (keyof DoorState)[]) {
+      if (patch[key] !== undefined && patch[key] !== now[key]) rest[key] = patch[key];
+    }
+    if (Object.keys(rest).length > 0) left[id] = rest;
+  }
+  return left;
+}

@@ -7,12 +7,17 @@
 // one step. Tapping someone already in opens the same sheet for anything
 // left over, and Undo, so a mis-tap in the line never undoes a check-in.
 //
+// Made for a lobby with bad signal: a tap shows on its row at once and the
+// next person can be tapped straight away. Only that row waits for the
+// server; the page reloads quietly once the taps stop. A tap that fails puts
+// its row back and says so.
+//
 // Whether someone has predicted is shown; what they predicted is not, so
 // Dino stays as blind as everyone else until he has made his own.
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { buildPeople, type Person, useEventBundle } from '@/components/event/context';
 import { eventTitle } from '@/components/event-card';
@@ -29,22 +34,27 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { TextField } from '@/components/ui/text-field';
 import { Font, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { actions, type DoorCheckIn, owner } from '@/lib/api';
+import { actions, messageOf, owner } from '@/lib/api';
 import { showAlert } from '@/lib/dialogs';
 import { CONFIRMATION_LABEL, memberName, money, parseScore, timeOnly } from '@/lib/format';
-import { doorTodos } from '@/lib/organizer';
+import { type DoorPatch, type DoorState, doorState, doorTodos, settleDoor } from '@/lib/organizer';
 import { tidySeat } from '@/lib/seats';
 import { useSession } from '@/lib/session';
+
+/** How long after the last tap the page reloads from the server. */
+const SETTLE_MS = 1200;
 
 export default function CheckInScreen() {
   const theme = useTheme();
   const { id, walkin } = useLocalSearchParams<{ id: string; walkin?: string }>();
   const { me, isOwner, members, memberById } = useSession();
-  const { bundle, state, refresh } = useEventBundle(id);
-  const { busy, run } = useAction(refresh);
+  // Reloaded after every tap, so it leaves out the settings and their QR picture.
+  const { bundle, state, refresh } = useEventBundle(id, { withSettings: false });
   const [open, setOpen] = useState<Person | null>(null);
   // Opened from the Organizer's "Add a walk-in", the sheet is already up.
   const [walkIn, setWalkIn] = useState(walkin === '1');
+  const [patches, setPatches] = useState<Record<string, DoorPatch>>({});
+  const [working, setWorking] = useState<Record<string, boolean>>({});
 
   // Whether each person has predicted comes from the organizer's roster: the
   // predictions themselves are hidden from Dino until he has made his own.
@@ -65,7 +75,39 @@ export default function CheckInScreen() {
     };
   }, [id, isOwner, bundle]);
 
+  // One quiet reload once the taps stop, rather than one per tap.
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reloadSoon = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => void refresh(), SETTLE_MS);
+  }, [refresh]);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+
   const people = useMemo(() => (bundle && me ? buildPeople(bundle, me, memberById) : []), [bundle, me, memberById]);
+  const serverState = useCallback(
+    (person: Person): DoorState => ({
+      checkedIn: person.participant.checked_in_at !== null,
+      predicted: predicted?.has(person.participant.id) ?? false,
+      paid: person.charge?.status === 'paid',
+    }),
+    [predicted],
+  );
+
+  // As fresh loads arrive, the server takes over from the taps it has caught up with.
+  useEffect(() => {
+    const byId = new Map(people.map((person) => [person.participant.id, person]));
+    setPatches((current) => {
+      const next = settleDoor(current, (pid) => {
+        const person = byId.get(pid);
+        return person && !working[pid] ? serverState(person) : undefined;
+      });
+      // Rows still waiting on the server keep their patch as it is.
+      for (const pid of Object.keys(working)) if (current[pid]) next[pid] = current[pid];
+      return next;
+    });
+  }, [people, serverState, working]);
 
   if (!isOwner) {
     return (
@@ -86,21 +128,69 @@ export default function CheckInScreen() {
 
   const { event } = bundle;
   const ended = event.ended_at !== null;
-  const hasPrediction = (person: Person) => predicted?.has(person.participant.id) ?? false;
-  const todosOf = (person: Person) => doorTodos({ predicted: hasPrediction(person), charge: person.charge }, ended);
+  const shown = (person: Person) => doorState(serverState(person), patches[person.participant.id]);
+  const todosOf = (person: Person) => {
+    const now = shown(person);
+    return doorTodos({ predicted: now.predicted, charge: person.charge ? { status: now.paid ? 'paid' : 'unpaid' } : null }, ended);
+  };
   // Expected first (confirmed, then undecided), then the people who said no, who can still turn up.
   const rank = (person: Person) =>
     person.participant.confirmation_status === 'attending' ? 0 : person.participant.rsvp_status === 'cant_go' || person.participant.confirmation_status === 'not_attending' ? 2 : 1;
   const list = [...people].sort((a, b) => rank(a) - rank(b));
-  const checkedIn = people.filter((person) => person.participant.checked_in_at).length;
+  const checkedIn = people.filter((person) => shown(person).checkedIn).length;
   const onList = new Set(people.filter((person) => person.member).map((person) => person.member!.id));
 
+  /** Shows the change on the row at once, sends it, and puts the row back if it fails. */
+  function send(person: Person, patch: DoorPatch, call: () => Promise<string | null>) {
+    const pid = person.participant.id;
+    setPatches((current) => ({ ...current, [pid]: { ...current[pid], ...patch } }));
+    setWorking((current) => ({ ...current, [pid]: true }));
+    call()
+      .then((problem) => {
+        if (problem) showAlert(person.name, problem);
+      })
+      .catch((error) => {
+        setPatches((current) => {
+          const { [pid]: _dropped, ...rest } = current;
+          return rest;
+        });
+        showAlert(`${person.name}: that did not go through`, `${messageOf(error)}\n\nTheir row is back as it was. Try again.`);
+      })
+      .finally(() => {
+        setWorking((current) => {
+          const { [pid]: _done, ...rest } = current;
+          return rest;
+        });
+        reloadSoon();
+      });
+  }
+
+  function checkIn(person: Person, prediction: number | null, paid: boolean) {
+    const patch: DoorPatch = { checkedIn: true };
+    if (prediction !== null) patch.predicted = true;
+    if (paid) patch.paid = true;
+    send(person, patch, async () => {
+      const result = await owner.doorCheckIn(person.participant.id, prediction, paid);
+      if (result.prediction === 'kept') return 'They made their own prediction on their phone, so theirs was kept. The one you typed was not saved.';
+      if (paid && result.charge !== 'paid') {
+        // The row must not go on saying Paid.
+        setPatches((current) => ({ ...current, [person.participant.id]: { ...current[person.participant.id], paid: undefined } }));
+        return 'They have no ticket charge to mark paid. Check the amounts in Manage.';
+      }
+      return null;
+    });
+  }
+
+  function undo(person: Person) {
+    send(person, { checkedIn: false }, async () => {
+      await owner.undoCheckIn(person.participant.id);
+      return null;
+    });
+  }
+
   function tap(person: Person) {
-    if (!person.participant.checked_in_at && !todosOf(person).any && predicted !== null) {
-      void run(person.participant.id, () => owner.doorCheckIn(person.participant.id, null, false));
-    } else {
-      setOpen(person);
-    }
+    if (!shown(person).checkedIn && !todosOf(person).any && predicted !== null) checkIn(person, null, false);
+    else setOpen(person);
   }
 
   return (
@@ -116,16 +206,17 @@ export default function CheckInScreen() {
 
       {list.map((person) => {
         const p = person.participant;
-        const checked = p.checked_in_at !== null;
+        const now = shown(person);
         const todos = todosOf(person);
+        const waiting = working[p.id] === true;
         return (
           <Pressable
             key={p.id}
             onPress={() => tap(person)}
-            disabled={busy !== null || !event.selected_showtime_id}
+            disabled={waiting || !event.selected_showtime_id}
             accessibilityRole="button"
-            accessibilityLabel={checked ? `${person.name}, checked in` : `Check in ${person.name}`}>
-            <Card style={[styles.row, checked && { borderColor: theme.success }]}>
+            accessibilityLabel={now.checkedIn ? `${person.name}, checked in` : `Check in ${person.name}`}>
+            <Card style={[styles.row, now.checkedIn && { borderColor: theme.success }]}>
               {person.guest ? <GuestAvatar name={person.name} size={44} /> : <MemberAvatar member={person.member} size={44} />}
               <View style={styles.text}>
                 <ThemedText style={styles.name}>{person.name}</ThemedText>
@@ -136,21 +227,22 @@ export default function CheckInScreen() {
                     tone={p.confirmation_status === 'attending' ? 'success' : 'muted'}
                   />
                   {predicted !== null && (
-                    <StatusBadge label={hasPrediction(person) ? 'Predicted' : 'No prediction'} tone={hasPrediction(person) ? 'success' : ended ? 'muted' : 'warning'} />
+                    <StatusBadge label={now.predicted ? 'Predicted' : 'No prediction'} tone={now.predicted ? 'success' : ended ? 'muted' : 'warning'} />
                   )}
                   {person.charge && (
-                    <StatusBadge
-                      label={person.charge.status === 'paid' ? 'Paid' : `Owes ${money(person.charge.amount_cents)}`}
-                      tone={person.charge.status === 'paid' ? 'success' : 'danger'}
-                    />
+                    <StatusBadge label={now.paid ? 'Paid' : `Owes ${money(person.charge.amount_cents)}`} tone={now.paid ? 'success' : 'danger'} />
                   )}
                 </View>
               </View>
-              <Ionicons
-                name={checked ? (todos.any ? 'checkmark-circle-outline' : 'checkmark-circle') : todos.any ? 'create-outline' : 'ellipse-outline'}
-                size={34}
-                color={checked ? theme.success : todos.any ? theme.warning : theme.textSecondary}
-              />
+              {waiting ? (
+                <ActivityIndicator style={styles.state} color={theme.textSecondary} />
+              ) : (
+                <Ionicons
+                  name={now.checkedIn ? (todos.any ? 'checkmark-circle-outline' : 'checkmark-circle') : todos.any ? 'create-outline' : 'ellipse-outline'}
+                  size={34}
+                  color={now.checkedIn ? theme.success : todos.any ? theme.warning : theme.textSecondary}
+                />
+              )}
             </Card>
           </Pressable>
         );
@@ -162,9 +254,11 @@ export default function CheckInScreen() {
         <DoorSheet
           key={open.participant.id}
           person={open}
+          checkedIn={shown(open).checkedIn}
           todos={predicted === null ? { prediction: !ended, payment: open.charge?.status === 'unpaid', any: true } : todosOf(open)}
           onClose={() => setOpen(null)}
-          onDone={refresh}
+          onCheckIn={(prediction, paid) => checkIn(open, prediction, paid)}
+          onUndo={() => undo(open)}
         />
       )}
 
@@ -184,49 +278,40 @@ export default function CheckInScreen() {
 /**
  * One person at the door: only what they are missing, and one button that
  * saves it all with the check-in. For someone already in: the leftovers, and
- * Undo.
+ * Undo. It closes at once; the row shows the change while it is sent.
  */
 function DoorSheet({
-  person, todos, onClose, onDone,
+  person, checkedIn, todos, onClose, onCheckIn, onUndo,
 }: {
   person: Person;
+  checkedIn: boolean;
   todos: { prediction: boolean; payment: boolean; any: boolean };
   onClose: () => void;
-  onDone: () => Promise<void>;
+  onCheckIn: (prediction: number | null, paid: boolean) => void;
+  onUndo: () => void;
 }) {
   const [draft, setDraft] = useState('');
   const [paid, setPaid] = useState(false);
-  const { busy, run } = useAction(onDone);
   const checkedAt = person.participant.checked_in_at;
   const prediction = draft.trim() === '' ? null : parseScore(draft);
   const valid = draft.trim() === '' || prediction !== null;
   const changed = prediction !== null || paid;
 
-  const save = async () => {
-    let result: DoorCheckIn | null = null;
-    const ok = await run('save', async () => {
-      result = await owner.doorCheckIn(person.participant.id, todos.prediction ? prediction : null, todos.payment && paid);
-    });
-    if (!ok) return;
+  const save = () => {
+    onCheckIn(todos.prediction ? prediction : null, todos.payment && paid);
     onClose();
-    const done = result as DoorCheckIn | null;
-    if (done?.prediction === 'kept') {
-      showAlert('They had already predicted', `${person.name} made their own prediction on their phone, so theirs was kept. The one you typed was not saved.`);
-    } else if (todos.payment && paid && done?.charge !== 'paid') {
-      showAlert('Not marked paid', `${person.name} has no ticket charge to mark. Check the amounts in Manage.`);
-    }
   };
 
   return (
-    <Sheet visible title={checkedAt ? person.name : `Check in ${person.name}`} onClose={onClose}>
+    <Sheet visible title={checkedIn ? person.name : `Check in ${person.name}`} onClose={onClose}>
       {person.note && <ThemedText themeColor="textSecondary">{person.note}</ThemedText>}
-      {checkedAt && <Fact icon="checkmark-circle" tone="success" text={`Checked in at ${timeOnly(checkedAt)}.`} />}
+      {checkedIn && <Fact icon="checkmark-circle" tone="success" text={checkedAt ? `Checked in at ${timeOnly(checkedAt)}.` : 'Checked in.'} />}
 
       {todos.prediction && (
         <>
-          <ScoreField label="Their prediction" value={draft} onChangeText={setDraft} autoFocus={!checkedAt} />
+          <ScoreField label="Their prediction" value={draft} onChangeText={setDraft} autoFocus={!checkedIn} />
           <ThemedText type="small" themeColor="textSecondary">
-            {checkedAt ? 'Locked in once saved, like any prediction.' : 'Leave it blank to check them in without one. Locked in once saved.'}
+            {checkedIn ? 'Locked in once saved, like any prediction.' : 'Leave it blank to check them in without one. Locked in once saved.'}
           </ThemedText>
         </>
       )}
@@ -242,21 +327,20 @@ function DoorSheet({
         </>
       )}
 
-      {checkedAt && !todos.any && <ThemedText themeColor="textSecondary">Nothing missing.</ThemedText>}
+      {checkedIn && !todos.any && <ThemedText themeColor="textSecondary">Nothing missing.</ThemedText>}
 
-      {!checkedAt ? (
-        <Button title="Check in" icon="checkmark" onPress={save} loading={busy === 'save'} disabled={!valid || busy !== null} />
+      {!checkedIn ? (
+        <Button title="Check in" icon="checkmark" onPress={save} disabled={!valid} />
       ) : (
-        todos.any && <Button title="Save" onPress={save} loading={busy === 'save'} disabled={!valid || !changed || busy !== null} />
+        todos.any && <Button title="Save" onPress={save} disabled={!valid || !changed} />
       )}
-      {checkedAt && (
+      {checkedIn && (
         <Button
           title="Undo check-in"
           variant="destructiveOutline"
-          loading={busy === 'undo'}
-          disabled={busy !== null}
-          onPress={async () => {
-            if (await run('undo', () => owner.undoCheckIn(person.participant.id))) onClose();
+          onPress={() => {
+            onUndo();
+            onClose();
           }}
         />
       )}
@@ -356,4 +440,5 @@ const styles = StyleSheet.create({
   text: { flex: 1, gap: 2 },
   name: { fontFamily: Font.bold, fontSize: 17, lineHeight: 22 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one + 2, marginTop: 2 },
+  state: { width: 34, height: 34 },
 });

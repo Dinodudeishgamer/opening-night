@@ -8,7 +8,7 @@ import { ARRIVE_EARLY_MINUTES, arriveBy, DATE_LOCALE, dayTime, firstEmoji, isInv
 import { bySeat, isShowday, tidySeat } from '../seats.ts';
 import { byYear, happensAt, soonestFirst } from '../order.ts';
 import { inboxShows, inboxTarget } from '../inbox.ts';
-import { audienceMembers, doorTodos, nightBadge, nightLine } from '../organizer.ts';
+import { audienceMembers, doorState, doorTodos, nightBadge, nightLine, settleDoor } from '../organizer.ts';
 import { ANDROID_INSTALL_LINK, appleCashLink, letterboxdLink, calendarEnd, calendarLocation, calendarNotes, INSTALL_LINK, inviteMessage, mapsLink, trailerLink, venmoLinks } from '../links.ts';
 import { confirmationOpen, isPast, ownerNextStep, ratingOpen, rsvpOpen, stageOf } from '../stage.ts';
 import { eventStats, memberTotals, summarize, tiedNames, verdict } from '../stats.ts';
@@ -421,4 +421,21 @@ test('check-in asks only for what is missing', () => {
   assert.deepEqual(doorTodos({ predicted: true, charge: { status: 'unpaid' } }, false), { prediction: false, payment: true, any: true });
   // After the night ends predictions are closed, but money can still come in.
   assert.deepEqual(doorTodos({ predicted: false, charge: { status: 'unpaid' } }, true), { prediction: false, payment: true, any: true });
+});
+
+test('a tap at the door shows at once and gives way to the server field by field', () => {
+  const before = { checkedIn: false, predicted: false, paid: false };
+  assert.deepEqual(doorState(before, { checkedIn: true, paid: true }), { checkedIn: true, predicted: false, paid: true });
+  assert.deepEqual(doorState(before, undefined), before);
+  assert.deepEqual(doorState(before, { checkedIn: true, paid: undefined }), { checkedIn: true, predicted: false, paid: false });
+
+  const patches = { a: { checkedIn: true, predicted: true }, b: { checkedIn: false }, gone: { checkedIn: true } };
+  const server: Record<string, { checkedIn: boolean; predicted: boolean; paid: boolean }> = {
+    a: { checkedIn: true, predicted: false, paid: false }, // the event reloaded, the roster not yet
+    b: { checkedIn: true, predicted: true, paid: true }, // undo not seen yet
+  };
+  assert.deepEqual(settleDoor(patches, (id) => server[id]), { a: { predicted: true }, b: { checkedIn: false } });
+  server.a.predicted = true;
+  server.b.checkedIn = false;
+  assert.deepEqual(settleDoor(patches, (id) => server[id]), {});
 });
