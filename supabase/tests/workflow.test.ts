@@ -338,6 +338,29 @@ test('confirmation: each person and each guest independently, until deadline or 
     assert.equal(await t.val('postgres', `select count(*)::int from private.audit_log where action = 'confirmation.overridden'`), 1);
   }));
 
+test('switching to Can\'t Go after confirming drops the confirmation, so tickets do not charge them', () =>
+  inTx(pg, async (t) => {
+    const c = await club(t);
+    const s = await confirmed(t, c);
+    await t.rpc(c.alice.uid, 'submit_prediction', { p_participant_id: s.alice, p_score: 3.5 });
+    await passRsvpDeadline(t, s.event);
+    // Dino moves Alice off this night (RSVP is closed, so only he can).
+    await t.rpcFails(c.alice.uid, 'set_rsvp', { p_event_id: s.event, p_status: 'cant_go' }, /RSVP is closed/);
+    await t.rpc(c.owner.uid, 'set_rsvp', { p_event_id: s.event, p_status: 'cant_go', p_member_id: c.alice.id });
+    const row = (await t.sql(`select rsvp_status, confirmation_status from public.event_participants where id = $1`, [s.alice]))[0];
+    assert.deepEqual(row, { rsvp_status: 'cant_go', confirmation_status: null });
+    assert.equal(await t.val('postgres', `select is_active from public.predictions where participant_id = $1`, [s.alice]), false);
+    await t.fails('postgres', `update public.event_participants set confirmation_status = 'attending' where id = $1`, [s.alice], /event_participants_attending_needs_rsvp_check/);
+
+    await t.rpc(c.owner.uid, 'record_ticket_purchase', { p_event_id: s.event, p_total_cost_cents: 2000 });
+    assert.equal(await t.val('postgres', `select count(*)::int from public.charges where participant_id = $1`, [s.alice]), 0);
+    assert.equal(await t.val('postgres', `select sum(amount_cents)::int from public.charges where event_id = $1`, [s.event]), 2000);
+
+    // Back to Going: asked to confirm again, like anyone who has not answered.
+    await t.rpc(c.owner.uid, 'set_rsvp', { p_event_id: s.event, p_status: 'going', p_member_id: c.alice.id });
+    assert.equal(await t.val('postgres', `select confirmation_status from public.event_participants where id = $1`, [s.alice]), null);
+  }));
+
 test('reschedule before tickets resets confirmations and keeps the history', () =>
   inTx(pg, async (t) => {
     const c = await club(t);
