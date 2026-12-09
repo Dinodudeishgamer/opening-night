@@ -193,7 +193,7 @@ export default function NewEventScreen() {
 
           <Card>
             <CardTitle title="RSVP deadline" icon="time-outline" />
-            <DateTimeField value={deadline} onChange={setDeadline} hint="Members can change their answer until then. After it, no answer counts as Can't Go." />
+            <DateTimeField value={deadline} onChange={setDeadline} hint="Members can change their answer until then. After it, no answer counts as Not going." />
             <ThemedText type="small" themeColor="textSecondary">
               Showtimes come next, on the event page. Voting can start while RSVP is still open.
             </ThemedText>

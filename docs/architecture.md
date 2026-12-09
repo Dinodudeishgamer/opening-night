@@ -71,7 +71,7 @@ Every per-person fact hangs off one `event_participants` row, for members and gu
 
 | Data | Rule |
 | --- | --- |
-| Roster | Going/Maybe are visible to members who have answered the RSVP themselves. Can't Go and unanswered are visible only to Dino and to the person (or a guest's host). After a night ends, the people who were checked in are visible to every current member. |
+| Roster | Going/Maybe are visible to members who have answered the RSVP themselves. Not going and unanswered are visible only to Dino and to the person (or a guest's host). After a night ends, the people who were checked in are visible to every current member. |
 | Raw showtime picks | Nobody but Dino, through `get_voting`. Members get totals and their own answers. |
 | Predictions | Your own and your guests'. Everyone else's once you have submitted yours, or once the night has ended. |
 | Ratings | Your own. Everyone else's once you have submitted yours, or once the 48 hours are up. |

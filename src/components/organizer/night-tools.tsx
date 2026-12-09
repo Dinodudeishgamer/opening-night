@@ -482,8 +482,8 @@ function DeadlineSheet({ ctx, visible, onClose }: { ctx: EventCtx; visible: bool
         icon="information-circle-outline"
         text={
           open
-            ? `RSVP closes ${dayTime(event.rsvp_deadline)}. Anyone who has not answered by then counts as Can't Go.`
-            : `RSVP closed ${dayTime(event.rsvp_deadline)}, and anyone who had not answered became Can't Go. Reopening lets everyone change their answer until the new time. Nobody is notified.`
+            ? `RSVP closes ${dayTime(event.rsvp_deadline)}. Anyone who has not answered by then counts as Not going.`
+            : `RSVP closed ${dayTime(event.rsvp_deadline)}, and anyone who had not answered became Not going. Reopening lets everyone change their answer until the new time. Nobody is notified.`
         }
       />
       <DateTimeField label={open ? 'Closes at' : 'Open until'} value={deadline} onChange={setDeadline} />
@@ -495,7 +495,7 @@ function DeadlineSheet({ ctx, visible, onClose }: { ctx: EventCtx; visible: bool
           onPress={() =>
             confirmAction({
               title: 'Close RSVP now?',
-              message: "Anyone who has not answered counts as Can't Go. You can reopen it later.",
+              message: "Anyone who has not answered counts as Not going. You can reopen it later.",
               confirmLabel: 'Close RSVP',
               onConfirm: () => void save(new Date()),
             })
@@ -745,7 +745,7 @@ function AnswerSheet({ ctx, visible, onClose }: { ctx: EventCtx; visible: boolea
           <View key={member.id} style={styles.block}>
             <ThemedText type="smallBold">{memberName(member)}</ThemedText>
             <Choices<RsvpStatus>
-              options={[{ value: 'going', label: 'Going' }, { value: 'maybe', label: 'Maybe' }, { value: 'cant_go', label: "Can't Go" }]}
+              options={[{ value: 'going', label: 'Going' }, { value: 'maybe', label: 'Maybe' }, { value: 'cant_go', label: 'Not going' }]}
               value={answered.get(member.id) ?? null}
               disabled={busy !== null}
               onChange={(status) => run(member.id, () => actions.setRsvp(ctx.bundle.event.id, status, member.id))}
@@ -872,7 +872,7 @@ function PersonSheet({ ctx, person, onClose }: { ctx: EventCtx; person: Person |
             </>
           ) : (
             <Choices<RsvpStatus>
-              options={[{ value: 'going', label: 'Going' }, { value: 'maybe', label: 'Maybe' }, { value: 'cant_go', label: "Can't Go" }]}
+              options={[{ value: 'going', label: 'Going' }, { value: 'maybe', label: 'Maybe' }, { value: 'cant_go', label: 'Not going' }]}
               value={p.rsvp_status}
               disabled={busy !== null}
               onChange={(status) => run('rsvp', () => actions.setRsvp(event.id, status, person.member!.id))}

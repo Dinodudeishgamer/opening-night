@@ -26,7 +26,7 @@ Each step: what you do, then what to check. Anything that does not match goes in
 - [ ] It is on everyone's Coming Soon, with RSVP under Needs You.
 
 ### 2. RSVP (everyone)
-- [ ] At least one Going, one Maybe, one Can't Go.
+- [ ] At least one Going, one Maybe, one Not going.
 - [ ] Someone adds a guest.
 - [ ] Someone who has not answered cannot see who is in; after answering they can.
 - [ ] The big card shows faces and the right count.

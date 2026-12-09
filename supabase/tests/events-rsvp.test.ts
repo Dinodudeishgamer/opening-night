@@ -123,7 +123,7 @@ test('RSVP: change freely before the deadline, locked after', () =>
   inTx(pg, async (t) => {
     const c = await club(t);
     const event = await makeEvent(t, c);
-    await t.rpcFails(c.alice.uid, 'set_rsvp', { p_event_id: event, p_status: 'yes' }, /Going, Maybe, or Can't Go/);
+    await t.rpcFails(c.alice.uid, 'set_rsvp', { p_event_id: event, p_status: 'yes' }, /Going, Maybe, or Not going/);
     for (const status of ['going', 'maybe', 'cant_go', 'going']) {
       await t.rpc(c.alice.uid, 'set_rsvp', { p_event_id: event, p_status: status });
     }

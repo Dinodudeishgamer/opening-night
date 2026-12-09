@@ -57,7 +57,7 @@ export function RsvpSection({ ctx }: { ctx: EventCtx }) {
             options={[
               { value: 'going', label: 'Going' },
               { value: 'maybe', label: 'Maybe' },
-              { value: 'cant_go', label: "Can't Go" },
+              { value: 'cant_go', label: 'Not going' },
             ]}
             value={answer}
             disabled={busy !== null}
@@ -68,7 +68,7 @@ export function RsvpSection({ ctx }: { ctx: EventCtx }) {
       ) : (
         <Fact
           icon="lock-closed-outline"
-          text={answer ? 'RSVP is closed. Tell Dino if your plans changed.' : "RSVP is closed, and no answer counts as Can't Go. Tell Dino if you want in."}
+          text={answer ? 'RSVP is closed. Tell Dino if your plans changed.' : "RSVP is closed, and no answer counts as Not going. Tell Dino if you want in."}
         />
       )}
 
@@ -88,7 +88,7 @@ export function RsvpSection({ ctx }: { ctx: EventCtx }) {
           )}
           {open && myGuests.length > 0 && (
             <ThemedText type="small" themeColor="textSecondary">
-              {"To switch to Can't Go, remove your guests first."}
+              {"To switch to Not going, remove your guests first."}
             </ThemedText>
           )}
         </View>

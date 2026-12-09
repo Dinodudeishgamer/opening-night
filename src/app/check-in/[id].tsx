@@ -269,7 +269,7 @@ export default function CheckInScreen() {
             {person.note && <ThemedText type="small" themeColor="textSecondary">{person.note}</ThemedText>}
             <View style={styles.badges}>
               <StatusBadge
-                label={p.confirmation_status ? CONFIRMATION_LABEL[p.confirmation_status] : p.rsvp_status === 'cant_go' ? "Can't Go" : 'No answer'}
+                label={p.confirmation_status ? CONFIRMATION_LABEL[p.confirmation_status] : p.rsvp_status === 'cant_go' ? 'Not going' : 'No answer'}
                 tone={p.confirmation_status === 'attending' ? 'success' : 'muted'}
               />
               {predicted !== null && (

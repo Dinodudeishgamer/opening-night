@@ -4,7 +4,7 @@ A private movie-night app for one group of friends, built for iPhone and invitat
 
 The organizer posts a movie night, and one page carries it from "are you in?" to the photos afterwards:
 
-1. **RSVP**: Going, Maybe, or Can't Go, with guests.
+1. **RSVP**: Going, Maybe, or Not going, with guests.
 2. **Vote** on showtimes: tick every one that works.
 3. **Confirm** the showtime that gets picked. People who already ticked it are confirmed automatically.
 4. **Pay** the organizer back: the ticket cost splits itself, with Venmo and Apple Cash links filled in.

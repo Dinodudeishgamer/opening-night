@@ -1,6 +1,6 @@
 // Who is coming, and afterwards how it went. Both show exactly the rows the
 // database let this viewer read: a member who has not answered the RSVP gets
-// no roster, Can't Go answers appear only to Dino, and other people's scores
+// no roster, Not going answers appear only to Dino, and other people's scores
 // appear only once the viewer has earned them.
 //
 // These are things to read, so they sit flat on the page as Sections, the way
@@ -100,7 +100,7 @@ export function PeopleSection({ ctx, onPress }: { ctx: EventCtx; onPress?: (pers
       <Section title="Not there (only you see this)">
         <View style={styles.groups}>
           <Group title="Said yes, not checked in" people={absent} badge={moneyBadge} onPress={onPress} />
-          <Group title="Can't Go" people={declined} onPress={onPress} />
+          <Group title="Not going" people={declined} onPress={onPress} />
         </View>
       </Section>
     );
@@ -128,7 +128,7 @@ export function PeopleSection({ ctx, onPress }: { ctx: EventCtx; onPress?: (pers
       )}
       {ctx.isOwner && (
         <View style={styles.groups}>
-          <Group title="Can't Go (only you see this)" people={status('cant_go')} onPress={onPress} />
+          <Group title="Not going (only you see this)" people={status('cant_go')} onPress={onPress} />
         </View>
       )}
     </Section>

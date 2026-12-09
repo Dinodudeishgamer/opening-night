@@ -32,7 +32,7 @@ import { supabase } from '@/lib/supabase';
 const GOLD = '#F2B84B';
 
 const STEPS: { icon: keyof typeof Ionicons.glyphMap; title: string; text: string }[] = [
-  { icon: 'hand-left', title: 'Say if you are in', text: 'Dino posts a movie. Going, Maybe, or Can’t Go. Bring a guest if you like.' },
+  { icon: 'hand-left', title: 'Say if you are in', text: 'Dino posts a movie. Going, Maybe, or Not going. Bring a guest if you like.' },
   { icon: 'checkbox', title: 'Tick the showtimes that work', text: 'Every one you could make. Dino picks the one that suits the most people.' },
   { icon: 'ticket', title: 'Confirm, and pay Dino back', text: 'He buys the tickets for everyone who confirmed. Venmo, Apple Cash, or cash on the night.' },
   { icon: 'sparkles', title: 'Guess your rating', text: 'Before the lights go down, lock in a score out of 5. No changing it.' },

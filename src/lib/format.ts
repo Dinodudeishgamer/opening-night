@@ -10,7 +10,7 @@ export function memberName(member: { first_name: string; last_initial: string } 
 export const RSVP_LABEL: Record<RsvpStatus, string> = {
   going: 'Going',
   maybe: 'Maybe',
-  cant_go: "Can't Go",
+  cant_go: 'Not going',
 };
 
 export const CONFIRMATION_LABEL = {
