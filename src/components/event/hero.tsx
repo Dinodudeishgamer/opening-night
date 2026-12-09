@@ -21,7 +21,7 @@ import { Font, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { calendarState, saveToCalendar } from '@/lib/calendar';
 import { showAlert } from '@/lib/dialogs';
-import { arriveBy, DATE_LOCALE, dayTime, formatLabel, timeOnly, timeUntil, tmdbImage } from '@/lib/format';
+import { arriveBy, DATE_LOCALE, dayTime, formatLabel, isCinemark, timeOnly, timeUntil, tmdbImage } from '@/lib/format';
 import { calendarLocation, type CalendarEntry, mapsLink, trailerLink } from '@/lib/links';
 import { backOrHome } from '@/lib/navigation';
 import { rsvpOpen } from '@/lib/stage';
@@ -149,7 +149,7 @@ export function Hero({ ctx }: { ctx: EventCtx }) {
               }}
             />
           )}
-          {!event.ended_at && ctx.settings?.rewards_qr && (
+          {!event.ended_at && ctx.settings?.rewards_qr && isCinemark(selected.theater.name) && (
             <Button title="Rewards QR: 25% off concessions" icon="qr-code-outline" size="sm" variant="secondary" onPress={() => router.push('/rewards' as Href)} />
           )}
         </>

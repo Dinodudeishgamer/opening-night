@@ -19,6 +19,7 @@ import { Poster } from '@/components/ui/poster';
 import { RefreshScreen } from '@/components/ui/refresh-screen';
 import { Section } from '@/components/ui/section';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { TextField } from '@/components/ui/text-field';
 import { ScheduledRow } from '@/components/organizer/scheduled-row';
 import { Font, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -46,6 +47,9 @@ export default function ManageScreen() {
   const router = useRouter();
   const { isOwner, members } = useSession();
   const [board, setBoard] = useState<Board | null>(null);
+  // Dino's own words for the "Tell everyone" notification; blank uses the automatic one.
+  const [dropTitle, setDropTitle] = useState('');
+  const [dropBody, setDropBody] = useState('');
 
   const load = useCallback(async () => {
     if (!isOwner) return;
@@ -91,17 +95,19 @@ export default function ManageScreen() {
   const invited = board.access.filter((entry) => entry.invite_open).length;
   const signedOut = active - board.access.filter((entry) => entry.has_login).length;
 
+  const automatic =
+    quiet.length === 1 ? `${eventTitle(quiet[0])} · New movie night!` : `${quiet.length} new movie nights: ${quiet.map(eventTitle).join(', ')}`;
+  const custom = dropTitle.trim();
   const tellEveryone = () =>
     confirmAction({
       title: quiet.length === 1 ? 'Tell everyone?' : `Tell everyone about ${quiet.length} nights?`,
-      message:
-        quiet.length === 1
-          ? `Sends "${eventTitle(quiet[0])} · New movie night!" to every member.`
-          : `Sends one notification to every member: "${quiet.length} new movie nights: ${quiet.map(eventTitle).join(', ')}".`,
+      message: `Sends one notification to every member: "${custom || automatic}"${custom ? `\n${dropBody.trim() || 'Are you in? RSVP in the app.'}` : ''}`,
       confirmLabel: 'Tell everyone',
       onConfirm: () =>
         void run('announce', async () => {
-          await owner.announceEvents(quiet.map((event) => event.id));
+          await owner.announceEvents(quiet.map((event) => event.id), { title: dropTitle, body: dropBody });
+          setDropTitle('');
+          setDropBody('');
           try {
             const reach = await owner.reach();
             showAlert('Everyone has been told', `Sent to ${reach.phones} phone${reach.phones === 1 ? '' : 's'}.`);
@@ -126,13 +132,23 @@ export default function ManageScreen() {
             icon="eye-off-outline"
           />
           <Fact
-            icon="notifications-outline"
+            icon="eye-off-outline"
             text={
               quiet.length === 1
-                ? 'Members can already see it if they open the app. Add the showtimes first, then tell everyone.'
-                : `One notification for all of them: "${quiet.length} new movie nights: ${quiet.map(eventTitle).join(', ')}". To announce just one, open it below.`
+                ? 'Members can’t see it yet. Fix the poster and showtimes, then tell everyone.'
+                : 'Members can’t see these yet. Fix posters and backdrops, then tell everyone: they all appear at once, with one notification. To announce just one, open it below.'
             }
           />
+          <TextField
+            label="Notification (optional)"
+            value={dropTitle}
+            onChangeText={setDropTitle}
+            placeholder={automatic}
+            maxLength={120}
+          />
+          {custom !== '' && (
+            <TextField label="Message" value={dropBody} onChangeText={setDropBody} placeholder="Are you in? RSVP in the app." maxLength={300} multiline />
+          )}
           <View style={styles.buttons}>
             <Button
               title={quiet.length === 1 ? 'Tell everyone' : `Tell everyone (1 notification)`}

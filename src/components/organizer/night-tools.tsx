@@ -96,8 +96,8 @@ export function NightTools({ ctx }: { ctx: EventCtx }) {
   const seatsMissing = seats.filter((person) => !person.participant.seat_label).length;
   const next = quiet
     ? active.length === 0
-      ? 'Posted quietly. Add showtimes, then tell everyone.'
-      : 'Posted quietly. Tell everyone when it is ready.'
+      ? 'Posted quietly: members can’t see it yet. Add showtimes, then tell everyone.'
+      : 'Posted quietly: members can’t see it yet. Tell everyone when it is ready.'
     : event.tickets_purchased_at && !ended && seatsMissing > 0 && selected && new Date(selected.starts_at).getTime() > Date.now()
       ? 'Type the seats in from the tickets.'
       : ownerNextStep(event, {

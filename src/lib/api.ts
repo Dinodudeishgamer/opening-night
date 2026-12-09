@@ -462,8 +462,14 @@ export const owner = {
     }),
   listScheduled: () => rpc<ScheduledMessage[]>('list_scheduled_notifications'),
   cancelScheduled: (id: string) => rpc('cancel_scheduled_notification', { p_id: id }),
-  /** One notification for several quiet nights (or the usual one for a single night). */
-  announceEvents: (eventIds: string[]) => rpc<number>('announce_events', { p_event_ids: eventIds }),
+  /**
+   * One notification for several quiet nights (or the usual one for a single night).
+   * A title (and optional body) replaces the automatic wording.
+   */
+  announceEvents: (eventIds: string[], message?: { title: string; body: string }) =>
+    rpc<number>('announce_events', message?.title.trim()
+      ? { p_event_ids: eventIds, p_title: message.title.trim(), p_body: message.body.trim() || null }
+      : { p_event_ids: eventIds }),
   /** Moves the selected showtime without asking anyone to confirm again or notifying anyone. */
   changeShowtimeQuietly: (eventId: string, startsAt: string) => rpc('change_showtime_quietly', { p_event_id: eventId, p_starts_at: startsAt }),
   /** The charge on one person's place on a night, if there is one. */

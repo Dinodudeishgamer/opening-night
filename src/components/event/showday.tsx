@@ -10,7 +10,7 @@ import { Face } from '@/components/event/face';
 import { eventTitle } from '@/components/event-card';
 import { Button } from '@/components/ui/button';
 import { Font, Radius, Spacing } from '@/constants/theme';
-import { arriveBy, formatLabel, timeOnly } from '@/lib/format';
+import { arriveBy, formatLabel, isCinemark, timeOnly } from '@/lib/format';
 import { bySeat, isShowday } from '@/lib/seats';
 
 const GOLD = '#F2B84B';
@@ -80,7 +80,7 @@ export function ShowdaySection({ ctx }: { ctx: EventCtx }) {
         <Bulbs />
       </View>
 
-      {ctx.settings?.rewards_qr && (
+      {ctx.settings?.rewards_qr && isCinemark(showtime.theater.name) && (
         <Button title="Buying snacks? 25% off with the rewards QR" icon="qr-code-outline" size="sm" onPress={() => router.push('/rewards' as Href)} />
       )}
 

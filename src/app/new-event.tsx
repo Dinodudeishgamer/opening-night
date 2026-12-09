@@ -211,7 +211,7 @@ export default function NewEventScreen() {
             />
             <ThemedText type="small" themeColor="textSecondary">
               {tell === 'later'
-                ? 'Posts it quietly. Add the showtimes, then press "Tell everyone" on the night, so people can answer everything at once.'
+                ? 'Posts it quietly: members can’t see it yet. Fix the poster or add showtimes, then press "Tell everyone" (several quiet nights go out together from Manage).'
                 : 'Everyone gets "New movie night" as soon as you post.'}
             </ThemedText>
           </Card>

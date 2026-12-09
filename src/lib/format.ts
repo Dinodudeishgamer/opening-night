@@ -31,6 +31,11 @@ export function formatLabel(showtime: { format: ShowtimeFormat; format_other: st
   return showtime.format === 'other' ? (showtime.format_other ?? 'Other') : FORMAT_LABEL[showtime.format];
 }
 
+/** Dino's rewards QR is a Cinemark card: it only works at Cinemark theaters. */
+export function isCinemark(theaterName: string | null | undefined): boolean {
+  return /cinemark/i.test(theaterName ?? '');
+}
+
 /** 1667 -> "$16.67" */
 export function money(cents: number): string {
   const sign = cents < 0 ? '-' : '';

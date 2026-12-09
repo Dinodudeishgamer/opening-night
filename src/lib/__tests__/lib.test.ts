@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ARRIVE_EARLY_MINUTES, arriveBy, DATE_LOCALE, dayTime, firstEmoji, isInviteCodeComplete, memberName, money, parseMoney, parseScore, score, timeUntil, tmdbImage, formatLabel } from '../format.ts';
+import { ARRIVE_EARLY_MINUTES, arriveBy, DATE_LOCALE, dayTime, firstEmoji, isInviteCodeComplete, memberName, money, parseMoney, parseScore, score, timeUntil, tmdbImage, formatLabel, isCinemark } from '../format.ts';
 import { bySeat, isShowday, tidySeat } from '../seats.ts';
 import { byYear, happensAt, soonestFirst } from '../order.ts';
 import { inboxShows, inboxTarget } from '../inbox.ts';
@@ -114,6 +114,11 @@ test('time and image helpers', () => {
   assert.equal(tmdbImage(null), null);
   assert.equal(formatLabel({ format: 'imax', format_other: null }), 'IMAX');
   assert.equal(formatLabel({ format: 'other', format_other: '70mm' }), '70mm');
+  // The rewards QR is offered only at Cinemark.
+  assert.equal(isCinemark('Cinemark Pflugerville 20'), true);
+  assert.equal(isCinemark('CINEMARK Hill Country'), true);
+  assert.equal(isCinemark('Regal Gateway'), false);
+  assert.equal(isCinemark(null), false);
 });
 
 // --- stage ------------------------------------------------------------------

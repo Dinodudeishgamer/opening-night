@@ -87,6 +87,40 @@ test('quiet nights can be announced together in one notification', () =>
     assert.match(latest[0].title, /New movie night!/);
   }));
 
+test('a batch drop: drafts stay hidden from members, then go out in one notification in Dino\'s words', () =>
+  inTx(pg, async (t) => {
+    const c = await club(t);
+    const draft = (title: string, tmdb: number) =>
+      t.rpc(c.owner.uid, 'create_event', { p_movie: JSON.stringify({ ...MOVIE, tmdb_id: tmdb, title }), p_rsvp_deadline: inDays(30), p_notify: false });
+    const ids = [await draft('Avatar: Fire and Ash', 601), await draft('Wicked: For Good', 602), await draft('Zootopia 2', 603)];
+    const seen = (uid: string) => t.q(uid, `select id from public.events where id = any($1)`, [ids]);
+
+    // Drafts: Dino sees them, members do not.
+    assert.equal((await seen(c.owner.uid)).length, 3);
+    assert.equal((await seen(c.alice.uid)).length, 0);
+
+    await t.rpcFails(c.owner.uid, 'announce_events', { p_event_ids: ids, p_title: 'x'.repeat(121) }, /too long/);
+    const sent = await t.rpc(c.owner.uid, 'announce_events', {
+      p_event_ids: ids, p_title: 'The rest of 2026 awaits!', p_body: 'A new batch of movies just dropped. Check them out.',
+    });
+    assert.equal(sent, 3);
+
+    const got = await t.q(c.alice.uid, `select title, body, event_id from public.notifications where kind = 'event_created'`);
+    assert.equal(got.length, 1);
+    assert.equal(got[0].title, 'The rest of 2026 awaits!');
+    assert.equal(got[0].body, 'A new batch of movies just dropped. Check them out.');
+    assert.equal(got[0].event_id, null);
+    assert.equal((await seen(c.alice.uid)).length, 3);
+
+    // A single night with Dino's own words is one notification too, with the default body.
+    const solo = await draft('Marty Supreme', 604);
+    assert.equal((await t.q(c.alice.uid, `select id from public.events where id = $1`, [solo])).length, 0);
+    await t.rpc(c.owner.uid, 'announce_events', { p_event_ids: [solo], p_title: 'One more for December' });
+    const last = await t.q(c.bob.uid, `select title, body from public.notifications where title = 'One more for December'`);
+    assert.equal(last.length, 1);
+    assert.equal(last[0].body, 'Are you in? RSVP in the app.');
+  }));
+
 test('the showtime can move quietly: no re-confirming, no notification', () =>
   inTx(pg, async (t) => {
     const c = await club(t);
